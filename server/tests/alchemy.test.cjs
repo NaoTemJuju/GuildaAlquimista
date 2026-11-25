@@ -463,6 +463,55 @@ test('research engine enforces rank tiers, random T+1 discovery, failure and man
   assert.equal(tooHigh.outcome, 'incomprehensible');
   assert.equal(tooHigh.revealedEffect, null);
 
+  // Regra de solventes: Basico so libera ate T3; T4 e T5 exigem Solvente Avancado
+  const customTierMap = new Map(tierMap);
+  customTierMap.set('Skyrim.esm|000F30', 3);
+  customTierMap.set('Skyrim.esm|000F40', 4);
+  customTierMap.set('Skyrim.esm|000F50', 5);
+  const t3AndHigh = [
+    { effectKey: 'Skyrim.esm|000F30', name: 'Efeito T3', known: false },
+    { effectKey: 'Skyrim.esm|000F40', name: 'Efeito T4', known: false },
+    { effectKey: 'Skyrim.esm|000F50', name: 'Efeito T5', known: false },
+  ];
+  const basicMasterOnlyT3 = resolveResearchOutcome({
+    rank: 'master',
+    mode: 'basic',
+    effects: t3AndHigh,
+    effectTierMap: customTierMap,
+    random: () => 0.50
+  });
+  assert.equal(basicMasterOnlyT3.outcome, 'revealed');
+  assert.equal(basicMasterOnlyT3.revealedEffect.name, 'Efeito T3');
+
+  const basicMasterT4T5Blocked = resolveResearchOutcome({
+    rank: 'master',
+    mode: 'basic',
+    effects: [
+      { ...t3AndHigh[0], known: true },
+      t3AndHigh[1],
+      t3AndHigh[2]
+    ],
+    effectTierMap: customTierMap,
+    random: () => 0.50
+  });
+  assert.equal(basicMasterT4T5Blocked.outcome, 'incomprehensible');
+  assert.equal(basicMasterT4T5Blocked.revealedEffect, null);
+  assert.match(basicMasterT4T5Blocked.message, /Tier 3/);
+
+  const advMasterUnlocksT4T5 = resolveResearchOutcome({
+    rank: 'master',
+    mode: 'advanced',
+    effects: [
+      { ...t3AndHigh[0], known: true },
+      t3AndHigh[1],
+      t3AndHigh[2]
+    ],
+    effectTierMap: customTierMap,
+    random: () => 0.50
+  });
+  assert.equal(advMasterUnlocksT4T5.outcome, 'revealed');
+  assert.equal(advMasterUnlocksT4T5.revealedEffect.tier >= 4, true);
+
   // Formato do Manuscrito e Compendio para leitura RP (estilo livros revisados + sumario)
   const text = formatManuscriptText({
     ingredientName: 'Abelha',

@@ -86,6 +86,16 @@ function createAlchemyService({
         };
       });
       const minRankIdx = rankIndex(recipe.minRank || 'novice');
+      const rankBlocked = idx < minRankIdx;
+      const researcherBlocked = Boolean(recipe.requiresResearcher && !inv.isResearcher);
+      const reqItemKey = recipe.requiredItem?.key ? normalizeFormKey(recipe.requiredItem.key) : '';
+      const reqItemCount = reqItemKey ? Number(auxCounts.get(reqItemKey) ?? inv.inventoryByDefId?.get(reqItemKey) ?? 0) : 1;
+      const missingReqItem = Boolean(reqItemKey && reqItemCount < 1);
+      const blocked = rankBlocked || researcherBlocked || missingReqItem;
+      let reason = '';
+      if (researcherBlocked) reason = 'Exclusivo do cargo Pesquisador.';
+      else if (rankBlocked) reason = recipe.minRank === 'specialist' ? 'Exclusivo do cargo Especialista ou superior.' : 'Sua patente não permite esse preparo.';
+      else if (missingReqItem) reason = `Requer no inventário: ${recipe.requiredItem?.name || reqItemKey}.`;
       return {
         id: recipe.id,
         name: recipe.name,
@@ -95,8 +105,11 @@ function createAlchemyService({
         outputCount: Number(recipe.outputCount || 1),
         seconds: Number(recipe.seconds || 4),
         minRank: recipe.minRank || 'novice',
-        canCraft: idx >= minRankIdx && maxOps >= 1,
-        maxOperations: Math.max(0, maxOps),
+        requiresResearcher: Boolean(recipe.requiresResearcher),
+        requiredItem: reqItemKey ? { key: reqItemKey, name: recipe.requiredItem?.name || reqItemKey, owned: reqItemCount >= 1 } : null,
+        reason,
+        canCraft: !blocked && maxOps >= 1,
+        maxOperations: blocked ? 0 : Math.max(0, maxOps),
         inputs
       };
     });
@@ -360,8 +373,18 @@ function createAlchemyService({
     if (rankIndex(rank) < minIdx) {
       fail('RANK_TOO_LOW', 'Sua patente não permite esse preparo.');
     }
-    const operations = Math.floor(Number(payload?.operations ?? 1));
+    if (recipe.requiresResearcher && !inv.isResearcher) {
+      fail('RESEARCHER_ONLY', 'Este solvente é exclusivo do cargo Pesquisador.');
+    }
     const auxCounts = inv.auxCountsByKey instanceof Map ? inv.auxCountsByKey : new Map();
+    if (recipe.requiredItem?.key) {
+      const reqKey = normalizeFormKey(recipe.requiredItem.key);
+      const reqOwned = Number(auxCounts.get(reqKey) ?? inv.inventoryByDefId?.get(reqKey) ?? 0);
+      if (reqOwned < 1) {
+        fail('MISSING_REQUIRED_ITEM', `Requer ${recipe.requiredItem.name || reqKey} no inventário.`);
+      }
+    }
+    const operations = Math.floor(Number(payload?.operations ?? 1));
     let maxOps = config.maxOperations ?? 100;
     const costs = {};
     for (const inp of recipe.inputs) {

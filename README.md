@@ -25,22 +25,29 @@ Este repositório reúne a implementação do sistema de **Alquimia da Guilda do
 3. **Motor Server-Side (`server/src/` + `server/config/alchemy-defaults.json`)**
    - **Preparo e Produção (`recipe-engine.cjs`, `rules.cjs`):** combinação de 2 ou 3 ingredientes, bloqueio progressivo de efeitos por patente (`novice` → `apprentice` → `adept` → `specialist` → `master`), escala Skyrim + `Vokrii` + `Apothecary`, processos **Estabilizar**, **Purificar** e **Concentrar**, suporte a *Double Toil and Trouble* sem dobrar consumo de garrafas e geração de `fingerprint` SHA-256 anti-dessincronização.
    - **Pesquisa Alquímica (`research-engine.cjs`):** bancada/sessão de pesquisa cronometrada com `Solvente Básico` (`0x0807`) e `Solvente Avançado` (`0x0808`), descoberta de efeitos e geração de manuscritos/compêndios.
-   - **Borra Alquímica e Reciclagem:** falhas e receitas incompatíveis geram `Borra Alquímica` (`0x080D`), reciclável na aba **Ofício Auxiliar** (ex.: limpar garrafas com sal).
-   - **Frasco Cristalizado (`0x080E`):** frasco opcional que aumenta a duração das poções em `+20%`.
+   - **Ofício Auxiliar (`alchemy-defaults.json` → `research.auxiliaryRecipes`, 6 fórmulas):**
+     - **Reciclagem (`Limpar Garrafa com Sal`):** `5× Borra Alquímica` (`0x080D`) + `1× Porção de Sal` → `1× Garrafa Vazia`.
+     - **Frasco Cristalizado (`0x080E`):** `1× Garrafa Vazia` + `1× Lingote de Prata` + `1× Pó Brilhante` (concede `+20%` de duração às poções).
+     - **Solvente Básico (`0x0807`) e Solvente Avançado (`0x0808`, exclusivo `Pesquisador`):** já integrados à Bancada de Alquimia.
+     - **Lua Psicodélica (`0x081E`, `300s`) e Lua Psicodélica Cristalizada (`0x0831`, `360s`):** liberadas para `Especialista+` exigindo o item `Selo da Lua Psicodélica (Placeholder)` (`0x0832`) no inventário (`1× Açúcar Lunar + 1× Pó de Vampiro + 1× Raiz de Nirn Carmesim + Garrafa/Cristalizado`).
    - **Kit Alquímico Portátil (`0x080F`):** permite alquimia fora da bancada com `-20%` de potência, `+50%` de tempo, limite de `2` operações por lote e sem refinos ou frasco cristalizado.
    - **Assinatura de Poções:** alquimistas `Especialista` e `Mestre` podem assinar poções com o nome do autor.
    - **Perks do Vokrii:** composição de perks normais em `server/src/perk-grants.cjs` (`Purity` bloqueado).
 
-4. **Sistema de Toxicidade e Mel Branco (`GuildAlchemy.esp` + servidor)**
-   - **Escala 0–100 em 5 estágios** por tier da poção consumida (`T1:+10`, `T2:+20`, `T3:+25`, `T4:+32`, `T5:+50`) e decaimento natural de `1` ponto a cada `15s`:
+4. **Sistema de Toxicidade, Elixir de Purificação e Lua Psicodélica (`GuildAlchemy.esp` + servidor)**
+   - **Escala 0–100 em 5 estágios** por tier da poção consumida (`T1:+10`, `T2:+20`, `T3:+25`, `T4:+32`, `T5:+50`; Lua Psicodélica `+95`) e decaimento natural de `1` ponto a cada `15s`:
      - **Estágio 1 (0–20):** sem penalidades.
      - **Estágio 2 (21–40):** `-10%` regeneração de Vigor e Magia (`GA_Tox_Stage2` / `0x0818`).
      - **Estágio 3 (41–65):** `-25%` regeneração de Vida, Vigor e Magia (`GA_Tox_Stage3` / `0x0819`) e poções de cura com `0.75x`.
      - **Estágio 4 (66–89):** `-35%` regeneração de atributos, `-40` Vida Máxima (`GA_Tox_Stage4` / `0x081A`) e poções de cura com `0.50x`.
-     - **Estágio 5 (90–100):** bloqueia novas poções (exceto Mel Branco), `-50%` regeneração, `-50` Vida Máxima, `-20%` dano físico e poder mágico (`GA_Tox_Stage5` / `0x081B`) e dreno de `1.5 HP/s` (piso `5 HP`).
+     - **Estágio 5 (90–100):** bloqueia novas poções (exceto Elixir de Purificação), `-50%` regeneração, `-50` Vida Máxima, `-20%` dano físico e poder mágico (`GA_Tox_Stage5` / `0x081B`) e dreno de `1.5 HP/s` (piso `5 HP`).
    - Todos os `MGEF`s (`0x0812`–`0x0817` e `0x0810`) possuem `FULL` e `DNAM` para exibição em **Efeitos Ativos**.
-   - **Mel Branco (`GuildAlchemy.esp|000811`):** consumível a qualquer momento (inclusive Estágio 5), zera toxicidade e dissipa efeitos de poções/venenos (`GA_MelBranco_Dispel` + `AlchCurePoison`).
-   - *Observação:* o medidor visual (HUD) de toxicidade não faz parte desta entrega e será implementado separadamente.
+   - **Elixir de Purificação (`GuildAlchemy.esp|000811`, anteriormente *Mel Branco*):** consumível a qualquer momento (inclusive Estágio 5), zera toxicidade e dissipa efeitos de poções/venenos (`GA_MelBranco_Dispel` + `AlchCurePoison`) e interage com o módulo dos Caçadores.
+   - **Lua Psicodélica (`0x081E` / `0x0831`):** poção especial dos Caçadores integrada ao serviço `gamemode/cacadores/lua-psicodelica-service.js` (`300s`/`360s` com efeitos ativos visíveis, ressaca `10 min` `-50%`, debilidade `24h` `-80%` com chance `5% + 1%/uso`, progressão de olhos Miggyluv/Lamae, `1%` lobisomem, e malha `luapsicodelica_capsula.nif` limpa sem disco branco de glow ENB).
+   - **Selo visual de Tolerância à Toxicidade no HUD (`#survival-hud`):** integrado ao lado esquerdo do selo de Fome (`order: 0`) em `MeridianUI/aetherius-client/index.html` via `window.setAlchemyToxicityHud` (property `alchemyToxicity` do servidor). Começa **100% cheio** em verde (`#6fd957`), esvazia conforme o jogador bebe poções, muda para âmbar (`#e0b241`) em `66%–89%` e **pulsa em vermelho (`#d0574a`) em 2 tempos (`step-end`)** em `≥ 90%` (Estágio 5), voltando a `100%` ao consumir Elixir de Purificação. Detalhes cirúrgicos em [`integrations/aetherius-ui-core/toxicity-hud.md`](integrations/aetherius-ui-core/toxicity-hud.md).
+
+5. **Venenos em Armas (módulo separado)**
+   - A lógica de aplicação, preservação no cliente, ícone verde no inventário e execução em combate de venenos em armas foi extraída para o repositório autônomo [`NaoTemJuju/Aetherius_Veneno`](https://github.com/NaoTemJuju/Aetherius_Veneno) (desacoplado da Alquimia, com chave liga/desliga `ENABLE_WEAPON_POISON` e documentação própria no padrão do Acervo Aetherius).
 
 ---
 
@@ -51,11 +58,10 @@ Resumo das pendências obrigatórias antes da versão final (detalhes completos 
 1. Trocar chave de persistência de `world-alchemy-specs.json` e `world-alchemy-manuscripts.json` de `baseId` numérico (Runtime FormID) para `StableFormKey` (`plugin|hex`).
 2. Ligar `authorizeActivity()` e `settleActivity()` ao `ProfessionGovernorPort` / PostgreSQL (`gc_profession_*`) com consumo real de Vigor Profissional e XP.
 3. Expor porta de leitura somente-leitura das poções para o `DamageSystem`.
-4. Migrar `Solvente Básico` e `Solvente Avançado` da panela (`CraftingCookpot`) para `Ofício Auxiliar` da bancada de Alquimia.
-5. Definir a receita definitiva de criação do `Mel Branco` (`0x0811`).
-6. Implementar/integrar o medidor visual (HUD) de toxicidade (ficou a cargo do dev de UI/HUD).
-7. Alinhar as variáveis de cor de `.ga-old-shell` em `alchemy-module.css` aos tokens globais do `AetheriusUI_Core`.
-8. Enviar a documentação consolidada de `Alquimista` para o `AETHERIUS-ACERVO-DE-INFORMACOES`.
+4. Definir a receita definitiva de criação do **Elixir de Purificação** (`0x0811`) e substituir `Selo da Lua Psicodélica (Placeholder)` (`0x0832`) pelo item definitivo dos Caçadores.
+5. Alinhar os tokens CSS próprios de `.ga-old-shell` em `alchemy-module.css` diretamente aos tokens oficiais do `AetheriusUI_Core` e aplicar o patch cirúrgico do selo de Tolerância à Toxicidade (`integrations/aetherius-ui-core/toxicity-hud.md`) no `index.html` oficial do cliente.
+6. Conferir/limpar `COBJ` legados de `CraftingCookpot` no `GuildAlchemy.esp` (agora que os solventes já estão no Ofício Auxiliar).
+7. Enviar a documentação consolidada de `Alquimista` para o `AETHERIUS-ACERVO-DE-INFORMACOES`.
 
 ---
 

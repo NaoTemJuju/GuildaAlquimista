@@ -16,3 +16,5 @@ Este repositório entrega o módulo de interface em:
    - Enquanto o servidor não registrar os handlers `alchemy.snapshot`, `alchemy.prepare`, `alchemy.craft` e `alchemy.cancel`, o módulo exibe a tela de conexão em espera sem simular receitas nem tocar inventário.
 5. **Ponte física da bancada (opcional):**
    - O plugin mínimo `GuildAlchemy.dll` emite o `ModCallbackEvent` `AetheriusAlchemy.WorkbenchActivated` ao ativar a bancada `000800:GuildAlchemy.esp`, permitindo que o `aetheriusUiService` abra a rota `/professions/alchemist-workshop` no shell.
+6. **Selo visual de Tolerância à Toxicidade no HUD (`#survival-hud`):**
+   - Veja o guia cirúrgico completo em [`toxicity-hud.md`](toxicity-hud.md) para adicionar o selo circular de tolerância à toxicidade à esquerda de Fome no `MeridianUI/aetherius-client/index.html` conectado à property `alchemyToxicity`.

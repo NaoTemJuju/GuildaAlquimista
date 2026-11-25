@@ -74,8 +74,11 @@ function pickRandom(list, randomFn) {
   return list[idx];
 }
 
+const BASIC_MAX_UNLOCK_TIER = 3;
+
 /**
  * Resolve o resultado de 1 pesquisa alquimica (sem ordem fixa de Tier, limitado a rankTier + 1).
+ * Solvente Basico desbloqueia apenas ate o Tier 3; Tier 4 e Tier 5 exigem Solvente Avancado.
  * Efeitos >= rankTier + 2 nunca sao revelados e resultam em falha de compreensao caso nao haja
  * efeitos compreensiveis ocultos no ingrediente.
  */
@@ -88,15 +91,32 @@ function resolveResearchOutcome({ rank, mode, effects, effectTierMap, random = M
     return { ok: false, code: 'ALL_EFFECTS_KNOWN', message: 'Todos os efeitos deste ingrediente já são conhecidos.' };
   }
 
+  const modeCap = mode === 'basic' ? BASIC_MAX_UNLOCK_TIER : 5;
   const sameOrLower = [];
   const oneAbove = [];
+  let blockedByBasicCap = false;
   for (const eff of unknown) {
     const tier = getEffectTier(eff.effectKey, effectTierMap);
+    if (tier > modeCap) {
+      if (mode === 'basic' && tier <= maxTier + 1) {
+        blockedByBasicCap = true;
+      }
+      continue;
+    }
     if (tier <= maxTier) sameOrLower.push({ ...eff, tier });
     else if (tier === maxTier + 1) oneAbove.push({ ...eff, tier });
   }
 
   if (sameOrLower.length === 0 && oneAbove.length === 0) {
+    if (blockedByBasicCap) {
+      return {
+        ok: true,
+        outcome: 'incomprehensible',
+        revealedEffect: null,
+        bonusTier: false,
+        message: 'O Solvente Básico só desbloqueia até o Tier 3. Use Solvente Avançado para liberar Tier 4 e Tier 5.',
+      };
+    }
     return {
       ok: true,
       outcome: 'incomprehensible',
