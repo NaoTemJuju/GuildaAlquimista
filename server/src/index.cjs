@@ -8,6 +8,7 @@ const researchEngine = require('./research-engine.cjs');
 const { composeAlchemyProfessionGrants } = require('./perk-grants.cjs');
 const { createAlchemyService } = require('./alchemy-service.cjs');
 const { registerAlchemyUiHandlers, validateUiEnvelope } = require('./ui-adapter.cjs');
+const catalog2Effects = require('./catalog2-effects-engine.cjs');
 
 function loadDefaultAlchemyConfig(customPath = null) {
   const file = customPath || join(__dirname, '..', 'config', 'alchemy-defaults.json');
@@ -18,6 +19,7 @@ module.exports = {
   ...rules,
   ...recipeEngine,
   ...researchEngine,
+  ...catalog2Effects,
   composeAlchemyProfessionGrants,
   createAlchemyService,
   loadDefaultAlchemyConfig,

@@ -1,46 +1,49 @@
 # Pontos que devem ser mudados até o final da versão
 
-Documento vivo atualizado a cada envio para o Git (`https://github.com/NaoTemJuju/GuildaAlquimista`). Lista todas as pendências técnicas, ajustes de regras dos Cores (`AetheriusGameplayCore`, `AetheriusUI_Core`, `AETHERIUS-ACERVO-DE-INFORMACOES`) e itens de gameplay necessários antes da entrega da versão final.
+Documento vivo atualizado a cada envio para o Git (`https://github.com/NaoTemJuju/GuildaAlquimista`). Lista todas as pendências técnicas, ajustes de regras dos Cores (`AetheriusGameplayCore`, `AetheriusUI_Core`, `AETHERIUS-ACERVO-DE-INFORMACOES`) e itens de gameplay antes da entrega final em produção.
+
+---
 
 ## 1. Conformidade com `AetheriusGameplayCore`
-1. **Substituir Runtime FormID (`baseId`) por `StableFormKey` na persistência de poções e manuscritos**
-   - *Onde está:* `world-alchemy-specs.json` (`saveCraftedSpec` / `aetheriusGetCraftedAlchemySpec`) e `world-alchemy-manuscripts.json` em `aetheriusAlchemyUi.ts`.
-   - *Pendência:* hoje a chave persistida usa `${baseId}:${name}` (`baseId` numérico). Pela regra `ARCHITECTURE.md` §3.5 (`StableFormKey`), deve migrar para `${stableFormKey}:${name}` para sobreviver a mudanças de load order entre builds.
-2. **Integrar `ProfessionGovernorPort` real (Vigor Profissional, XP e PostgreSQL `gc_profession_*`)**
-   - *Onde está:* `professionPort` (`authorizeActivity` / `settleActivity`) em `aetheriusAlchemyUi.ts`.
-   - *Pendência:* sair do fallback em memória de teste para validar/consumir **Vigor Profissional** (com multiplicador `1.00x–4.00x` para receitas abaixo do rank), gravar XP real e registrar auditoria idempotente nas tabelas `0013_gc_professions_uuid_v2.sql` / `0014_gc_profession_world.sql`.
-3. **Expor porta de leitura para o `DamageSystem` (`REQUISITO_ENCANTAMENTOS_E_POCOES.md`)**
-   - *Pendência:* expor leitura somente-leitura por instância/efeitos (`effectKey`, `magnitude`, `duration`, `area`) e sinalizar entrada/saída de efeitos no consumo e fim de duração para integração com combate físico.
+1. **Persistência por `StableFormKey` (poções craftadas e manuscritos) — CONCLUÍDO**
+   - `world-alchemy-specs.json` e `world-alchemy-manuscripts.json` em `aetheriusAlchemyUi.ts` agora gravam `${stableFormKey}:${name}` com leitura retrocompatível para chaves legadas `${baseId}:${name}` e lookup exposto via `aetheriusGetCraftedAlchemySpecByKey(stableFormKey, name)`.
+2. **Integração `ProfessionGovernorPort` real (Vigor Profissional, XP e PostgreSQL `gc_profession_*`) — CONCLUÍDO**
+   - `professionPort` em `aetheriusAlchemyUi.ts` integrado ao `aetheriusProfessionsBridge` (`getServerSnapshot`, validação de carreira e Vigor Profissional em `authorizeActivity`, e `settleExternalCraft` em `settleActivity` gravando no PostgreSQL `gc_profession_*`), mantendo fallback limpo somente quando `ALCHEMY_LOCAL_TEST_RANK` está ligado localmente.
+3. **Porta somente-leitura + ciclo de vida para o `DamageSystem` (`REQUISITO_ENCANTAMENTOS_E_POCOES.md`) — CONCLUÍDO**
+   - Exposto `globalThis.aetheriusAlchemyDamagePort` (`apiVersion: 1`, `getCraftedSpec`, `getActiveEffects`, `getCombatModifiers`, `getHealingReceivedMultiplier`, `subscribe`) com notificação de entrada (`enter`), expiração/remoção (`exit`) e purificação (`clear`).
+4. **Política de Configuração e Balanceamento (`AETHERIUS_BALANCE_CONFIGURATION_POLICY.md`) — CONCLUÍDO**
+   - Todos os parâmetros numéricos dos 42 efeitos do Catálogo 2 externalizados e versionados em `server/config/alchemy-defaults.json` (`catalog2Effects`), com validação estrita em `validateCatalog2Config` (rejeita overrides inválidos explicitamente, sem fallback silencioso).
+
+---
 
 ## 2. Gameplay e Receitas (`GuildAlchemy.esp` + Servidor)
-4. **Limpar `COBJ` legados de panela para `Solvente Básico` (`0x0807`) e `Solvente Avançado` (`0x0808`)**
-   - *Situação atual:* as receitas `basicSolvent` e `advancedSolvent` já foram implementadas no **Ofício Auxiliar** da Bancada de Alquimia (`server/config/alchemy-defaults.json`). Falta apenas conferir e remover os `COBJ` antigos de `CraftingCookpot` no `GuildAlchemy.esp` para não haver duplicidade quando o bloqueio de panela para não-Cozinheiros entrar em vigor.
-5. **Definir receita final de criação do `Elixir de Purificação` (`GuildAlchemy.esp|000811`, anteriormente *Mel Branco*)**
-   - *Situação atual:* o item `GA_MelBranco` (exibido como *Elixir de Purificação*) existe no ESP — dissipa efeitos de poções e zera toxicidade a qualquer momento — e é entregue no kit de teste local, mas ainda não possui receita final de combinação/preparo.
-6. **Substituir o item `Selo da Lua Psicodélica (Placeholder)` (`GuildAlchemy.esp|000832`)**
-   - *Situação atual:* as receitas `Lua Psicodélica (300s)` (`0x081E`) e `Lua Psicodélica — Cristalizada (360s)` (`0x0831`) já validam esse requisito no inventário via `Ofício Auxiliar`. Substituir pelo item/selo definitivo da guilda dos Caçadores antes do release.
-7. **Balanceamento final de economia e remoção dos atalhos de teste local**
-   - Desativar `ALCHEMY_LOCAL_TEST_RANK`, `ALCHEMY_LOCAL_TEST_QASMOKE` e entrega automática do kit de teste em produção (`iniciar_local.bat` / `.env` de produção).
-8. **Remover bancada de alquimia legada no Caldeirão de Arcadia (*Arcadia's Cauldron*) — concluído em `Data/GuildAlchemy.esp`**
-   - *Situação atual:* o `GRUP CELL` com o override de `WhiterunArcadiasCauldron` (`0x000165B6`) e a referência `GuildAlchemy_Workbench_Arcadia_REF` (`0x0E000801`) já foi removido de `Data/GuildAlchemy.esp` (`HEDR.numRecords`: `277` → `270`). Pendente apenas substituir a cópia do ESP no servidor/modpack oficial no próximo deploy.
-9. **Implementar os 42 novos efeitos exclusivos do Catálogo 2 (94 ingredientes não-looteáveis) — ESP e `rankEffectLimits` concluídos**
-   - *Especificação fechada:* [`docs/novas-pocoes-nao-looteaveis.md`](docs/novas-pocoes-nao-looteaveis.md) + catálogo base [`docs/planejamento-alquimia-v4-completo-com-tiers.md`](docs/planejamento-alquimia-v4-completo-com-tiers.md).
-   - *Concluído:* criados os `42` novos `MGEF`s (`GuildAlchemy.esp|000840` a `000869`) e os `42` `ALCH`s dedicados (`GuildAlchemy.esp|000870` a `000899`) em `Data/GuildAlchemy.esp` (preservando intactos `0x080F` `GA_KitPortatil`, `0x0833` `GA_KitPortatil_Desc` e `0x0834` `GA_NoEatIngredientLearn`), calibrados para o teto Mestre (`15.00×` / `17.25×` concentrado, `1` eixo escalável por efeito), substituídos os efeitos antigos dos `94` `INGR` do Catálogo 2 (`0` colisões de pares, descartando `Fortalecer Persuasão` e `Visão Noturna` T5) e registrados em `server/config/alchemy-defaults.json` (`rankEffectLimits`).
-   - *Pendência restante:* conectar os ganchos de execução runtime de cada novo `MGEF` (`0x0840`–`0x0869`) nos módulos do servidor (`survival-service.js`, `skydeath`, `aetheriusWeaponPoison.ts`, `supernatural-service.js`, `magic-service.js`).
-10. **Definir a Poção de Sangue do Vampiro (etapa separada do *Ícor Carmesim*)**
-    - *Pendência:* especificar e implementar receita dedicada para reposição emergencial da Reserva de Sangue (`mp.__aetheriusBloodReserve`) sem `Restore Health` puro (para não ser vetada por `vampire-healing.js`).
+5. **Limpeza dos `COBJ` legados de panela (`0x080A` e `0x080B`) — CONCLUÍDO**
+   - `GRUP COBJ` removido de `Data/GuildAlchemy.esp` (`GA_RecipeSolventeBasico` e `GA_RecipeSolventeAvancado` agora existem exclusivamente no Ofício Auxiliar da Bancada de Alquimia).
+6. **Remoção da bancada legada no Caldeirão de Arcadia (*Arcadia's Cauldron*) — CONCLUÍDO**
+   - `GRUP CELL` (`WhiterunArcadiasCauldron` / `GuildAlchemy_Workbench_Arcadia_REF`) removido de `Data/GuildAlchemy.esp`.
+7. **42 novos efeitos exclusivos do Catálogo 2 (`GuildAlchemy.esp|000840`–`000869`) — CONCLUÍDO (ESP + Motor + Runtime)**
+   - **ESP:** `42` novos `MGEF`s (`0x0840`–`0x0869`), `42` `ALCH`s dedicados (`0x0870`–`0x0899`), `94` `INGR` atualizados sem colisões de pares, `87` `INGR` do Catálogo 1 e `0x080F`/`0x0833`/`0x0834` preservados (`108.728 bytes`, `crc32 = 131875904`).
+   - **Runtime funcional:** motor puro `server/src/catalog2-effects-engine.cjs` + serviço de servidor `integrations/aetherius-server/gamemode/alchemy/catalog2-runtime-service.js` conectados a `survival-service.js`, `skydeath`, `magic-service.js`, `magic/healing.js`, `combat-sync-service.js`, `supernatural/*`, `aetheriusAlchemyUi.ts`, `native-consumption-bridge.js`, `aetheriusInventoryService.ts` e `AETHERIUS - VENENO` (`aetheriusWeaponPoison.ts`).
+8. **Itens de decisão de design da Staff (pendentes fora da camada técnica):**
+   - Definir receita final de criação do **Elixir de Purificação** (`GuildAlchemy.esp|000811`).
+   - Substituir o item **Selo da Lua Psicodélica (Placeholder)** (`GuildAlchemy.esp|000832`) pelo item definitivo da guilda dos Caçadores antes do release.
+   - Definir a **Poção de Sangue do Vampiro** (etapa separada do *Ícor Carmesim*, sem `Restore Health` puro para não ser vetada por `vampire-healing.js`).
+   - Desativar variáveis de teste local (`ALCHEMY_LOCAL_TEST_RANK`, `ALCHEMY_LOCAL_TEST_QASMOKE`) no `.env` de produção (detalhado em `integrations/aetherius-server/DEPLOY_SERVIDOR_OFICIAL.md`).
 
-## 3. UI e HUD (`AetheriusUI_Core`)
-11. **Redesign visual da bancada (`alchemy-module.js` e `alchemy-module.css`) — implementado localmente**
-    - *Situação atual:* layout com paleta oficial do jogo (`rgba(0,0,0,0.75)`), botões clássicos, abas separadas (`Síntese & Refino` / `Ofício Auxiliar`), remoção do bloco `Fardo Tóxico`, `02 · Ressonância` com círculo equilátero `120°`, barra inferior em linha única e **Despensa Auxiliar** exclusiva na aba `Ofício Auxiliar` já aplicado em `Data/MeridianUI/aetheriusui/modules/professions/alchemy/`. Pendente apenas validação final no cliente oficial.
-12. **Selo visual (HUD) de Tolerância à Toxicidade — implementado localmente (`toxicity-hud.md`)**
-    - *Situação atual:* implementado no `#survival-hud` imediatamente à esquerda de Fome (`order: 0`), começando 100% cheio em verde (`#6fd957`), esvaziando conforme a toxicidade sobe, mudando para âmbar (`#e0b241`) em `66%–89%` e pulsando em vermelho (`#d0574a`, `step-end`) em `≥ 90%` (Estágio 5), conectado à property `alchemyToxicity` via `window.setAlchemyToxicityHud`. Guia cirúrgico de integração em `integrations/aetherius-ui-core/toxicity-hud.md`; pendente apenas merge no `index.html` oficial do cliente.
-13. **Alinhar tokens CSS de `alchemy-module.css` ao `AetheriusUI_Core`**
-    - *Onde está:* `Data/MeridianUI/aetheriusui/modules/professions/alchemy/alchemy-module.css` (`.ga-old-shell`).
-    - *Pendência:* substituir tokens próprios (`--ink`, `--emerald`, `--gold`, `--line`) diretamente pelos tokens oficiais do `AetheriusUI_Core` (`--accent`, `--text`, `--muted`, `--line` definidos em `styles.css`).
+---
 
-> **Nota sobre Venenos em Armas:** o sistema de venenos em armas foi separado para o repositório independente [`NaoTemJuju/Aetherius_Veneno`](https://github.com/NaoTemJuju/Aetherius_Veneno) (com chave `ENABLE_WEAPON_POISON`, testes unitários e documentação no padrão do Acervo).
+## 3. UI e HUD (`AetheriusUI_Core` / Northstar UI)
+9. **Redesign da bancada (`alchemy-module.js` / `alchemy-module.css`) e ponte Hearthbrew 3D — CONCLUÍDO LOCALMENTE**
+   - Integrado em cima da Northstar UI (ADR-0037 / ADR-0038), incluindo fix do cliente para nomes customizados em lotes (`inventory.ts`).
+10. **Selo visual (HUD) + Overlay + Áudio de Toxicidade embutido no mod — CONCLUÍDO**
+    - Embutido em `Data/Platform/UI/index.html` e documentado em `integrations/aetherius-ui-core/toxicity-hud.md`. Pendente apenas merge no `Platform/UI/index.html` oficial do cliente no deploy.
+11. **Alinhar tokens CSS de `alchemy-module.css` ao `AetheriusUI_Core` — PENDENTE OPCIONAL (estético)**
+    - Substituir tokens próprios (`--ink`, `--emerald`, `--gold`, `--line`) pelos tokens oficiais do `AetheriusUI_Core` (`--accent`, `--text`, `--muted`, `--line`) durante o merge final na Northstar UI.
+
+> **Nota sobre Venenos em Armas:** mantido no repositório independente [`NaoTemJuju/Aetherius_Veneno`](https://github.com/NaoTemJuju/Aetherius_Veneno) (atualizado com suporte aos 16 venenos/óleos do Catálogo 2, imunidade a CC da *Vontade Inabalável* e redução de dreno de Magicka da *Mente Desperta*).
+
+---
 
 ## 4. Documentação e Acervo (`AETHERIUS-ACERVO-DE-INFORMACOES`)
-14. **Atualizar documentação oficial de `Alquimista` no Acervo**
-   - Atualizar `02-sistemas/profissoes/README.md` e `catalogo-e-progressao.md` (onde `Alquimista` ainda consta como pendente), criar o documento/diário de Alquimia e registrar ADRs finais (concentração, borra, pesquisa, kit portátil, frasco cristalizado, assinatura, toxicidade/Elixir de Purificação e Lua Psicodélica).
+12. **PR no Acervo oficial (`pablo-rodrigues1/AETHERIUS-ACERVO-DE-INFORMACOES`)**
+    - Atualizar `02-sistemas/profissoes/README.md` e `catalogo-e-progressao.md` para marcar **Alquimista** como implementado, vinculando `integrations/aetherius-server/DEPLOY_SERVIDOR_OFICIAL.md` e `docs/novas-pocoes-nao-looteaveis.md` no próximo PR do Acervo.

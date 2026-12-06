@@ -561,5 +561,108 @@
         ]
       }
     }
+  },
+  "catalog2Effects": {
+    "configVersion": "catalog2-effects-1",
+    "survival": {
+      "satietyDecayMultiplier": 0.4,
+      "hydrationDecayMultiplier": 0.4,
+      "liquidEmberHeatRecoveryMultiplier": 2,
+      "liquidEmberStaminaPerSecond": 2,
+      "banquetFoodBonusPercent": 5,
+      "winterPoisonMaxColdDrain": 55,
+      "winterPoisonNpcFallbackDamage": 18,
+      "thirstHungerPoisonMaxDrain": 55,
+      "thirstHungerPoisonNpcStaminaDrain": 30,
+      "thirstHungerPoisonNpcMagickaDrain": 20
+    },
+    "field": {
+      "depthsSwimSpeedBonusPercent": 20,
+      "depthsSwimStaminaRestorePerSecond": 4,
+      "pilgrimCarryWeightBonus": 40,
+      "pilgrimSprintStaminaRefundPercent": 40,
+      "travelSalveHealthPerSecond": 2,
+      "travelSalveStaminaPerSecond": 3,
+      "travelSalveCombatLockoutSeconds": 6,
+      "felineFallDamageReductionPercent": 50,
+      "felineOutOfCombatSpeedBonusPercent": 8,
+      "preyEyePulseIntervalSeconds": 6
+    },
+    "alchemy": {
+      "chelatorMaxReductionPercent": 45,
+      "veilPactExtraToxicity": 40,
+      "crimsonIchorExtraToxicity": 50
+    },
+    "combat": {
+      "ironBalanceMaxReductionPercent": 38,
+      "suddenFatigueMaxDefenseCostPercent": 55,
+      "suddenFatigueImmediateStaminaDrainFactor": 0.6,
+      "suddenFatigueDurationSeconds": 20,
+      "arcaneBarrierMaxWardBonusPercent": 55,
+      "awakeMindMaxMagickaDrainReductionPercent": 55,
+      "awakeMindZeroFloorPulse": 5,
+      "stoneSkinMaxReductionPercent": 38,
+      "necroticDurationSeconds": 60,
+      "necroticMinPercent": 5,
+      "necroticMaxPercent": 50,
+      "arcaneDevourerMaxAbsorbPercent": 55,
+      "arcaneDevourerMagickaSiphonRatio": 0.5,
+      "abyssalRuinDurationSeconds": 15,
+      "abyssalRuinArmorBreakMinCapPercent": 30,
+      "abyssalRuinArmorBreakMaxCapPercent": 40,
+      "abyssalRuinElementalResistPenaltyPercent": 25,
+      "abyssalRuinDamageDealtPenaltyPercent": 20,
+      "crimsonIchorMaxPowerBonusPercent": 42,
+      "crimsonIchorDurationSeconds": 45,
+      "unstoppableStaggerResistPercent": 85
+    },
+    "skydeath": {
+      "convalescenceInstantClearThresholdPercent": 95,
+      "lastBreathRestoreHealthPercent": 12,
+      "lastBreathGraceSeconds": 3,
+      "lastBreathCooldownSeconds": 1800
+    },
+    "supernatural": {
+      "coldBloodDrainMultiplier": 0.15,
+      "coldBloodHideFeral": true,
+      "waningMoonPauseOnlineClock": true,
+      "waningMoonBlockForcedTransform": true,
+      "waningMoonHideEyeGlow": true,
+      "veilPactDrainMultiplier": 0.3,
+      "veilPactSuppressTerror": true,
+      "veilPactOverloadDrainMultiplier": 0.35
+    },
+    "creatures": {
+      "baseFallbackHitDamage": 28,
+      "hunterMaxBonusPercent": 45,
+      "hunterStaminaDrainFactor": 0.7,
+      "chitinMaxBonusPercent": 45,
+      "chitinTargetPoisonPenaltyPercent": 35,
+      "chitinDebuffDurationSeconds": 20,
+      "blindToxinMaxBonusPercent": 50,
+      "blindToxinAccuracyPenaltyPercent": 25,
+      "blindToxinDurationSeconds": 15,
+      "dwemerMaxBonusPercent": 50,
+      "dwemerArmorCorrosionPercent": 25,
+      "dwemerDebuffDurationSeconds": 20,
+      "consecratedMaxBonusPercent": 45,
+      "consecratedSilenceSeconds": 6,
+      "consecratedSummonShortenFraction": 0.5,
+      "silverMaxBonusPercent": 55,
+      "silverAntiRegenSeconds": 20,
+      "colossusMaxBonusPercent": 55,
+      "colossusAntiRegenSeconds": 30,
+      "banishmentMaxBonusPercent": 55,
+      "banishmentSummonShortenFraction": 0.6,
+      "draconicMaxBonusPercent": 60,
+      "draconicElementalResistPenaltyPercent": 25,
+      "draconicDebuffDurationSeconds": 30
+    },
+    "rp": {
+      "pocketNarcoticStaminaDrainPercent": 70,
+      "pocketNarcoticSpeedMult": 55,
+      "pocketNarcoticDefaultDurationSeconds": 15,
+      "truthSerumDefaultDurationSeconds": 300
+    }
   }
 }
