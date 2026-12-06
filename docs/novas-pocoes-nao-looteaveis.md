@@ -8,7 +8,7 @@ Documento oficial de especificação e balanceamento das **42 novas poções, so
 > 2. **Descarte oficial de 2 efeitos T5 clássicos:** `Fortalecer Persuasão` (`Skyrim.esm|0D6947`) e `Visão Noturna` (`ccBGSSSE037-Curios.esl|000803`) **não serão preservados** porque não possuem funcionamento útil no servidor.
 > 3. **Zero colisões de pares:** cada uma das **42 receitas** usa exatamente **3 ingredientes do Catálogo 2** (3 combinações válidas por poção) e **nenhum par de ingredientes se repete em duas poções diferentes** — garantindo receitas puras ao combinar quaisquer 2 reagentes da mesma poção.
 > 4. **Poção de Sangue do Vampiro (Reserva de Sangue):** reservada para definição em etapa dedicada (separada do *Ícor Carmesim*).
-> 5. **Limpeza pendente em `GuildAlchemy.esp`:** remover a bancada de alquimia antiga colocada dentro do **Caldeirão de Arcadia (*Arcadia's Cauldron*)** (`REFR` legada de `GuildAlchemy_Workbench`).
+> 5. **Limpeza concluída em `GuildAlchemy.esp`:** a bancada de alquimia antiga colocada dentro do **Caldeirão de Arcadia (*Arcadia's Cauldron*)** (`WhiterunArcadiasCauldron` / `GuildAlchemy_Workbench_Arcadia_REF`, `0x0E000801`) foi removida do plugin (`GRUP CELL` excluído; `HEDR.numRecords` atualizado de `277` para `270`).
 
 ---
 
@@ -250,7 +250,7 @@ No motor autoritativo da Guilda dos Alquimistas (`server/src/recipe-engine.cjs` 
 
 ### Próxima Etapa (Planejado)
 - **Poção de Sangue do Vampiro:** receita dedicada exclusivamente para reposição de Reserva de Sangue (`mp.__aetheriusBloodReserve`), separada do *Ícor Carmesim* e sem `Restore Health` puro.
-- **Limpeza em `GuildAlchemy.esp`:** remover a bancada de alquimia antiga colocada em **Arcadia's Cauldron** (`REFR` legada de `GuildAlchemy_Workbench`).
+- **Limpeza em `GuildAlchemy.esp` *(concluída)*:** bancada de alquimia antiga em **Arcadia's Cauldron** (`WhiterunArcadiasCauldron` / `GuildAlchemy_Workbench_Arcadia_REF`) removida do plugin.
 - **Criação dos 42 novos `MGEF`s + atualização dos 94 `INGR`** no `GuildAlchemy.esp` e cadastro em `server/config/alchemy-defaults.json`.
 
 ### Itens Descartados Oficialmente
