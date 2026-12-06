@@ -209,13 +209,13 @@ test('Sobrenatural: Sangue Frio (Vampiro), Lua Minguante (Lobisomem), Ícor do P
   assert.equal(wMod.waningMoonActive, true);
   assert.equal(wMod.blockForcedWerewolf, true);
 
-  // Bruxa: aceita Ícor do Pacto (+40 tox) e Ícor Carmesim (+50 tox)
+  // Bruxa: aceita Ícor do Pacto (+15 extra além do T5=50 -> 65) e Ícor Carmesim (+10 extra além do T5=50 -> 60)
   const witch = engine.applyConsumedEffects(42, [
     { effectKey: 'GuildAlchemy.esp|000863', duration: 300 },
     { effectKey: 'GuildAlchemy.esp|000869', magnitude: 35, duration: 45 },
   ], { curse: 'witch' });
   assert.equal(witch.applied.length, 2);
-  assert.equal(witch.extraToxicity, 90);
+  assert.equal(witch.extraToxicity, 25);
   const wiMod = engine.getSupernaturalModifiers(42);
   assert.equal(wiMod.veilPactActive, true);
   assert.equal(wiMod.suppressVeilTerror, true);

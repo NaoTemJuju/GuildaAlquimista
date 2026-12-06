@@ -96,8 +96,8 @@ const DEFAULT_CATALOG2_BALANCE = Object.freeze({
   },
   alchemy: {
     chelatorMaxReductionPercent: 45,
-    veilPactExtraToxicity: 40,
-    crimsonIchorExtraToxicity: 50,
+    veilPactExtraToxicity: 15,
+    crimsonIchorExtraToxicity: 10,
   },
   combat: {
     ironBalanceMaxReductionPercent: 38,

@@ -1,18 +1,27 @@
 'use strict';
 // Aetherius (Alquimia — Runtime Autoritativo dos 42 Efeitos do Catálogo 2 + Porta DamageSystem).
-// Conecta o motor puro `catalog2-effects-engine.cjs` ao servidor SkyMP:
-//   - Consumo de poções (`native-consumption-bridge.js` e `aetheriusInventoryService.ts`)
-//   - Venenos e óleos em armas (`aetheriusWeaponPoison.ts` / `AETHERIUS - VENENO`)
-//   - Sobrevivência (`survival-service.js`), Morte (`skydeath`), Magia/Cura (`magic-service.js`)
-//   - Sobrenatural (`blood-reserve.js`, `blood-effects.js`, `forced-werewolf.js`, `veil-bond.js`, `veil-terror.js`)
-//   - Property replicada `alchemyCatalog2Effects` (efeitos nativos reversíveis no cliente)
-//   - Porta somente-leitura + ciclo de vida `globalThis.aetheriusAlchemyDamagePort` (REQUISITO_ENCANTAMENTOS_E_POCOES.md)
+// Regras críticas de autoridade do SkyMP (verificadas no C++ MpActor.cpp / CropRegeneration.cpp / PapyrusActor.cpp):
+//   1. Health, Magicka e Stamina são autoritativos no servidor (`CropRegeneration` reverte qualquer
+//      `restoreActorValue` chamado apenas no cliente). Portanto, TODA cura, regeneração, amortecimento
+//      de queda, devolução de stamina ou pulso de magicka executa NO SERVIDOR via `RestoreActorValue`
+//      ou `mp.set(actorId, 'percentages', ...)`!
+//   2. `PapyrusActor` no servidor C++ NÃO implementa `ModActorValue` (apenas `RestoreActorValue`,
+//      `DamageActorValue` e `SetActorValue`). Quebra de armadura e penalidade elemental atuam
+//      autoritativamente no cálculo de dano do servidor (`onAetheriusHit` / `onSkySocialSpellHit`)
+//      + visual/AV reversível no cliente (`catalog2ClientOwner`) quando o alvo é jogador.
+//   3. `mp.onSkyDeathHealth` é disparado pelo C++ para TODA mudança de vida (inclusive quedas com
+//      aggressor === 0 e mortes vanilla quando SkyDeath está desligado). Encadear este hook garante
+//      funcionamento de `Tônico de Reflexos Felinos` (-50% dano de queda), `Elixir do Último Suspiro`
+//      (salva de golpe/queda mortal com ou sem SkyDeath), `Veneno Necrótico` (-45% cura recebida) e
+//      bloqueio de regeneração (`Soro de Prata` / `Toxina do Colosso`).
 
 const fs = require('node:fs');
 const path = require('node:path');
 
 const CLIENT_PROP = 'alchemyCatalog2Effects';
+const FLAGS_EVENT = '_alchemyCatalog2Flags';
 const TICK_MS = 1000;
+const HOSTILE_HIT_WINDOW_MS = 3500;
 
 function resolveAlchemyModule() {
   const candidates = [
@@ -33,9 +42,39 @@ function resolveAlchemyModule() {
 }
 
 /**
- * Executa efeitos locais reversíveis no cliente do dono (SkyrimPlatform updateOwner).
- * Todo delta aplicado em ActorValues é rastreado em `ctx.state.c2` e revertido com exatidão
- * quando o efeito expira ou é purificado.
+ * EventSource leve no cliente (mesmo padrão de SWIM_SNIPPET em survival-service.js):
+ * informa ao servidor { inCombat, swimming, sprinting } apenas quando muda ou a cada 5s enquanto ativo.
+ */
+const FLAGS_SNIPPET = `
+  var lastKey = '';
+  var sentAt = 0;
+  var checkedAt = 0;
+  ctx.sp.on('update', function () {
+    try {
+      var now = Date.now();
+      if (now - checkedAt < 500) return;
+      checkedAt = now;
+      var p = ctx.sp.Game.getPlayer();
+      if (!p) return;
+      var c = Boolean(p.isInCombat && p.isInCombat());
+      var w = Boolean(p.isSwimming && p.isSwimming());
+      var s = Boolean(p.isSprinting && p.isSprinting());
+      var key = (c ? '1' : '0') + (w ? '1' : '0') + (s ? '1' : '0');
+      if (key !== lastKey || ((c || w || s) && now - sentAt >= 5000)) {
+        lastKey = key;
+        sentAt = now;
+        ctx.sendEvent(c, w, s);
+      }
+    } catch (e) {}
+  });
+`;
+
+/**
+ * Executa SOMENTE efeitos locais do Skyrim que NÃO entram em conflito com o CropRegeneration
+ * do servidor (CarryWeight, SpeedMult, WaterBreathing, AbsorbChance, Invisibility/Muffle,
+ * VoiceAuraWhisper1 pulse, Paralysis=0, câmera do Narcótico, aviso RP do Soro da Verdade,
+ * debuffs visuais de DamageResist/ElementalResist em jogadores).
+ * NUNCA chama restoreActorValue em Health/Magicka/Stamina aqui — isso é 100% feito no servidor!
  */
 function catalog2ClientOwner(ctx) {
   const sp = ctx.sp;
@@ -47,48 +86,35 @@ function catalog2ClientOwner(ctx) {
     carryBonus: 0,
     speedBonus: 0,
     absorbBonus: 0,
+    armorPenalty: 0,
+    elemPenalty: 0,
     muffleApplied: false,
     waterBreathApplied: false,
-    ichorMagicka: 0,
-    ichorStamina: 0,
     lastTickAt: 0,
     lastPulseAt: 0,
     lastTruthNoticeAt: 0,
-    lastStamina: -1,
-    wasInAir: false,
-    airStartHp: 0,
   });
 
   const active = ctx.value && ctx.value.v === 1 && ctx.value.active ? ctx.value.active : {};
   const now = Date.now();
   const inCombat = Boolean(p.isInCombat && p.isInCombat());
   const swimming = Boolean(p.isSwimming && p.isSwimming());
-  const sprinting = Boolean(p.isSprinting && p.isSprinting());
 
-  // 1) Peregrino: CarryWeight (+40)
+  // 1) Peregrino: CarryWeight (+40) — reversível com exatidão
   const wantCarry = active.pilgrim ? Number(active.pilgrim.carryWeight) || 40 : 0;
   if (wantCarry !== s.carryBonus) {
     try { p.modActorValue('CarryWeight', wantCarry - s.carryBonus); } catch (e) {}
     s.carryBonus = wantCarry;
   }
 
-  // 2) Devoradora Arcana: AbsorbChance
+  // 2) Devoradora Arcana: AbsorbChance — reversível com exatidão
   const wantAbsorb = active.arcaneDevourer ? Number(active.arcaneDevourer.absorbPct) || 0 : 0;
   if (wantAbsorb !== s.absorbBonus) {
     try { p.modActorValue('AbsorbChance', wantAbsorb - s.absorbBonus); } catch (e) {}
     s.absorbBonus = wantAbsorb;
   }
 
-  // 3) Ícor Carmesim: surto de atributos temporário (Magicka/Stamina)
-  const wantIchor = active.crimsonIchor ? Math.round((Number(active.crimsonIchor.powerPct) || 35) * 1.5) : 0;
-  if (wantIchor !== s.ichorMagicka) {
-    try { p.modActorValue('Magicka', wantIchor - s.ichorMagicka); } catch (e) {}
-    try { p.modActorValue('Stamina', wantIchor - s.ichorStamina); } catch (e) {}
-    s.ichorMagicka = wantIchor;
-    s.ichorStamina = wantIchor;
-  }
-
-  // 4) Frasco da Neblina: Muffle + Invisibility local
+  // 3) Frasco da Neblina: Muffle + Invisibility local (vizinhos sincronizados via magic-service)
   const wantMuffle = Boolean(active.mist);
   if (wantMuffle !== s.muffleApplied) {
     try { p.modActorValue('MoveNoiseMult', wantMuffle ? -1 : 1); } catch (e) {}
@@ -96,20 +122,42 @@ function catalog2ClientOwner(ctx) {
     s.muffleApplied = wantMuffle;
   }
 
-  // 5) Poção das Profundezas: WaterBreathing
+  // 4) Poção das Profundezas: WaterBreathing
   const wantWb = Boolean(active.depths);
   if (wantWb !== s.waterBreathApplied) {
     try { p.setActorValue('WaterBreathing', wantWb ? 1 : 0); } catch (e) {}
     s.waterBreathApplied = wantWb;
   }
 
-  // 6) Velocidade condicional: Profundezas (nado) + Reflexos Felinos (fora de combate)
+  // 5) Velocidade condicional: Profundezas (nado) + Reflexos Felinos (fora de combate)
+  // Inclui micro-refresh em CarryWeight para a engine do Skyrim recalcular SpeedMult na hora!
   let wantSpeed = 0;
   if (active.depths && swimming) wantSpeed += Number(active.depths.swimSpeedPct) || 20;
   if (active.feline && !inCombat) wantSpeed += Number(active.feline.oocSpeedPct) || 8;
   if (wantSpeed !== s.speedBonus) {
-    try { p.modActorValue('SpeedMult', wantSpeed - s.speedBonus); } catch (e) {}
+    try {
+      p.modActorValue('SpeedMult', wantSpeed - s.speedBonus);
+      p.modActorValue('CarryWeight', 0.01);
+      p.modActorValue('CarryWeight', -0.01);
+    } catch (e) {}
     s.speedBonus = wantSpeed;
+  }
+
+  // 6) Debuffs de Armadura e Resistência Elemental no jogador (Ruína Abissal / Dwemer / Dracônico)
+  const wantArmorPen = active.armorBreak ? Number(active.armorBreak.delta) || 0 : 0;
+  if (wantArmorPen !== s.armorPenalty) {
+    try { p.modActorValue('DamageResist', wantArmorPen - s.armorPenalty); } catch (e) {}
+    s.armorPenalty = wantArmorPen;
+  }
+  const wantElemPen = active.elemPenalty ? Number(active.elemPenalty.delta) || 0 : 0;
+  if (wantElemPen !== s.elemPenalty) {
+    const diff = wantElemPen - s.elemPenalty;
+    try {
+      p.modActorValue('FireResist', diff);
+      p.modActorValue('FrostResist', diff);
+      p.modActorValue('ElectricResist', diff);
+    } catch (e) {}
+    s.elemPenalty = wantElemPen;
   }
 
   // 7) Vontade Inabalável: limpa paralisia local imediatamente
@@ -119,97 +167,22 @@ function catalog2ClientOwner(ctx) {
     } catch (e) {}
   }
 
-  // 8) Reflexos Felinos: amortecimento imediato ao sofrer dano de queda (ao pousar)
-  if (active.feline && p.getActorValue) {
-    let falling = false;
-    try { falling = Boolean(p.isInMidair && p.isInMidair()); } catch (e) { falling = false; }
-    if (falling) {
-      if (!s.wasInAir) {
-        s.wasInAir = true;
-        try { s.airStartHp = p.getActorValue('Health') || 0; } catch (e) { s.airStartHp = 0; }
-      }
-    } else if (s.wasInAir) {
-      s.wasInAir = false;
-      try {
-        const hpNow = p.getActorValue('Health') || 0;
-        const lost = s.airStartHp - hpNow;
-        if (lost > 5 && !inCombat) {
-          const refund = lost * ((Number(active.feline.fallReductionPct) || 50) / 100);
-          if (refund > 1) p.restoreActorValue('Health', refund);
-        }
-      } catch (e) {}
-    }
-  } else {
-    s.wasInAir = false;
-  }
-
-  // Tick de 1 segundo para efeitos contínuos suaves
+  // Tick local de 1s apenas para efeitos sensoriais/visuais (Detect Life, câmera, aviso RP)
   if (now - s.lastTickAt < 1000) return;
-  const dt = s.lastTickAt ? Math.min(2, (now - s.lastTickAt) / 1000) : 1;
   s.lastTickAt = now;
 
-  // Profundezas: reduz gasto de vigor ao nadar
-  if (active.depths && swimming) {
-    const stam = Number(active.depths.swimStaminaPerSec) || 4;
-    try { p.restoreActorValue('Stamina', stam * dt); } catch (e) {}
-  }
-
-  // Peregrino: devolve parte do vigor em Sprint fora de combate
-  if (active.pilgrim && sprinting && !inCombat) {
-    try {
-      const curStam = p.getActorValue('Stamina') || 0;
-      if (s.lastStamina > curStam) {
-        const spent = Math.min(20, s.lastStamina - curStam);
-        const refund = spent * ((Number(active.pilgrim.sprintRefundPct) || 40) / 100);
-        if (refund > 0.5) p.restoreActorValue('Stamina', refund);
-      }
-      s.lastStamina = p.getActorValue('Stamina') || curStam;
-    } catch (e) {}
-  } else if (active.ironBalance) {
-    // Equilíbrio Férreo: devolve parte do vigor gasto ao bloquear/esquivar
-    try {
-      const curStam = p.getActorValue('Stamina') || 0;
-      if (s.lastStamina > curStam + 8) {
-        const spent = Math.min(35, s.lastStamina - curStam);
-        const refund = spent * ((Number(active.ironBalance.reducePct) || 30) / 100);
-        if (refund > 1) p.restoreActorValue('Stamina', refund);
-      }
-      s.lastStamina = p.getActorValue('Stamina') || curStam;
-    } catch (e) {}
-  } else {
-    try { s.lastStamina = p.getActorValue('Stamina') || -1; } catch (e) { s.lastStamina = -1; }
-  }
-
-  // Unguento Cicatrizante de Viagem: +2 HP/s e +3 Stamina/s somente fora de combate
-  if (active.travelSalve && !inCombat) {
-    try {
-      const hpPerSec = Number(active.travelSalve.hpPerSec) || 2;
-      const stPerSec = Number(active.travelSalve.staminaPerSec) || 3;
-      p.restoreActorValue('Health', hpPerSec * dt);
-      p.restoreActorValue('Stamina', stPerSec * dt);
-    } catch (e) {}
-  }
-
-  // Mente Desperta: quebra regen delay ao encostar no piso de Magicka
-  if (active.awakeMind) {
-    try {
-      const mag = p.getActorValue('Magicka') || 0;
-      if (mag <= 3) {
-        p.restoreActorValue('Magicka', Number(active.awakeMind.zeroFloorPulse) || 5);
-      }
-    } catch (e) {}
-  }
-
-  // Olho da Presa: pulso Detect Life focado em criaturas
+  // Olho da Presa: pulso Fire-and-Forget (VoiceAuraWhisper1 = Skyrim.esm|08AFCC, detecta criaturas/animais)
   if (active.preyEye) {
-    const pulseMs = Math.max(3000, (Number(active.preyEye.pulseSec) || 6) * 1000);
+    const pulseMs = Math.max(4000, (Number(active.preyEye.pulseSec) || 6) * 1000);
     if (now - s.lastPulseAt >= pulseMs) {
       s.lastPulseAt = now;
       try {
-        const detectSpell = sp.Spell && sp.Spell.from(sp.Game.getFormEx(0x000211EB));
-        if (detectSpell && detectSpell.cast) detectSpell.cast(p, p);
+        const auraSpell = sp.Spell && sp.Spell.from(sp.Game.getFormEx(0x0008AFCC));
+        if (auraSpell && auraSpell.cast) auraSpell.cast(p, p);
       } catch (e) {}
     }
+  } else {
+    s.lastPulseAt = 0;
   }
 
   // Narcótico de Bolso: tontura visual (não-letal)
@@ -335,7 +308,7 @@ function install(mp, { log = console } = {}) {
   const config = pkg.mod.loadDefaultAlchemyConfig(configPath);
   const engine = pkg.mod.createCatalog2EffectsEngine({ config });
 
-  // Registra property replicada para o cliente
+  // Registra property replicada para efeitos locais do cliente
   try {
     mp.makeProperty(CLIENT_PROP, {
       isVisibleByOwner: true,
@@ -350,8 +323,35 @@ function install(mp, { log = console } = {}) {
     }
   }
 
+  // EventSource de flags leves do cliente ({ inCombat, swimming, sprinting })
+  const actorFlags = new Map(); // actorId -> { inCombat, swimming, sprinting, at }
+  try {
+    if (typeof mp.makeEventSource === 'function') {
+      mp.makeEventSource(FLAGS_EVENT, FLAGS_SNIPPET);
+      mp[FLAGS_EVENT] = (actorId, inCombat, swimming, sprinting) => {
+        if (!Number.isSafeInteger(actorId) || actorId <= 0) return false;
+        const c = Boolean(inCombat);
+        actorFlags.set(actorId, { inCombat: c, swimming: Boolean(swimming), sprinting: Boolean(sprinting), at: Date.now() });
+        // Se entrou em combate, cancela Unguento Cicatrizante de Viagem na hora!
+        if (c && engine.hasEffect(actorId, 'travelSalve')) {
+          engine.notifyCombatEvent(actorId, { isTarget: false });
+          notifyActor(mp, actorId, 'Unguento Cicatrizante de Viagem encerrado ao entrar em combate.');
+          syncClientActor(actorId, true);
+        }
+        return true;
+      };
+    }
+  } catch (err) {
+    log.warn?.('[alchemy-catalog2] EventSource de flags indisponível:', err?.message || err);
+  }
+
   const lastClientSig = new Map();
   const tempTimers = new Map();
+  const lastHostileHitAt = new Map();      // actorId -> timestamp ms
+  const lastBreathGraceUntil = new Map();  // actorId -> timestamp ms
+  const lastFallNoticeAt = new Map();      // actorId -> timestamp ms
+  const lastStaminaPct = new Map();        // actorId -> number (0..1)
+  let insideCatalog2Restore = false;
 
   function setTempTimer(key, ms, fn) {
     const prev = tempTimers.get(key);
@@ -368,13 +368,36 @@ function install(mp, { log = console } = {}) {
     try {
       const desc = mp.getDescFromId?.(actorId);
       if (!desc) return;
-      mp.callPapyrusFunction?.('method', 'Actor', method, { type: 'form', desc }, args);
+      if (method === 'RestoreActorValue') insideCatalog2Restore = true;
+      try {
+        mp.callPapyrusFunction?.('method', 'Actor', method, { type: 'form', desc }, args);
+      } finally {
+        if (method === 'RestoreActorValue') insideCatalog2Restore = false;
+      }
     } catch { /* ator pode ter descarregado */ }
+  }
+
+  function buildClientSnapshot(actorId) {
+    const base = engine.getClientEffectsSnapshot(actorId);
+    const cm = engine.getCombatModifiers(actorId);
+    const active = base?.active ? { ...base.active } : {};
+    // Remove efeitos que agora executam 100% no servidor (evita qualquer escrita de HP/Mag/Stam no cliente!)
+    delete active.travelSalve;
+    delete active.awakeMind;
+    delete active.ironBalance;
+    delete active.crimsonIchor;
+    if (cm.armorBreakPercent > 0) {
+      active.armorBreak = { delta: -Math.round(cm.armorBreakPercent * 2.5) };
+    }
+    if (cm.elementalResistPenaltyPercent > 0) {
+      active.elemPenalty = { delta: -Math.round(cm.elementalResistPenaltyPercent) };
+    }
+    return Object.keys(active).length > 0 ? { v: 1, active } : null;
   }
 
   function syncClientActor(actorId, force = false) {
     try {
-      const snap = engine.getClientEffectsSnapshot(actorId);
+      const snap = buildClientSnapshot(actorId);
       const sig = JSON.stringify(snap);
       if (!force && lastClientSig.get(actorId) === sig) return;
       lastClientSig.set(actorId, sig);
@@ -387,7 +410,6 @@ function install(mp, { log = console } = {}) {
     for (const act of res.actions || []) {
       switch (act.type) {
         case 'damage_av': {
-          // Mente Desperta reduz dreno/dano de Magicka no alvo!
           let amount = Number(act.amount) || 0;
           if (act.av === 'Magicka' && amount > 0) {
             const cm = engine.getCombatModifiers(act.targetId);
@@ -396,51 +418,22 @@ function install(mp, { log = console } = {}) {
             }
           }
           if (amount > 0) {
-            callActorMethod(act.targetId, 'DamageActorValue', [act.av, amount]);
+            callActorMethod(act.targetId, 'DamageActorValue', [String(act.av).toLowerCase(), amount]);
             executed++;
           }
           break;
         }
-        case 'temp_mod_av': {
-          const key = `${act.targetId}:mod:${act.av}`;
-          callActorMethod(act.targetId, 'ModActorValue', [act.av, act.delta]);
-          executed++;
-          setTempTimer(key, act.durationSec * 1000, () => {
-            callActorMethod(act.targetId, 'ModActorValue', [act.av, -act.delta]);
-          });
-          break;
-        }
-        case 'temp_armor_break_percent': {
-          // Aplica redução proporcional com teto rígido (30–40%) e restaura no fim
-          const estArmor = 250;
-          const delta = -Math.round((estArmor * Math.min(40, act.percent)) / 100);
-          const key = `${act.targetId}:armorBreak`;
-          if (!tempTimers.has(key)) {
-            callActorMethod(act.targetId, 'ModActorValue', ['DamageResist', delta]);
-          }
-          executed++;
-          setTempTimer(key, act.durationSec * 1000, () => {
-            callActorMethod(act.targetId, 'ModActorValue', ['DamageResist', -delta]);
-          });
-          break;
-        }
+        case 'temp_mod_av':
+        case 'temp_armor_break_percent':
         case 'temp_elemental_resist_penalty': {
-          const delta = -Math.abs(Math.round(act.penaltyPercent));
-          const key = `${act.targetId}:elemResist`;
-          if (!tempTimers.has(key)) {
-            callActorMethod(act.targetId, 'ModActorValue', ['FireResist', delta]);
-            callActorMethod(act.targetId, 'ModActorValue', ['FrostResist', delta]);
-            callActorMethod(act.targetId, 'ModActorValue', ['ElectricResist', delta]);
-          }
+          // Estado autoritativo já registrado no engine (`getCombatModifiers`):
+          // - Jogadores recebem o debuff visual/AV via `alchemyCatalog2Effects` (syncClientActor)
+          // - Tanto jogadores quanto NPCs sofrem o amplificador de dano real em `onAetheriusHit` / `onSkySocialSpellHit`!
           executed++;
-          setTempTimer(key, act.durationSec * 1000, () => {
-            callActorMethod(act.targetId, 'ModActorValue', ['FireResist', -delta]);
-            callActorMethod(act.targetId, 'ModActorValue', ['FrostResist', -delta]);
-            callActorMethod(act.targetId, 'ModActorValue', ['ElectricResist', -delta]);
-          });
           break;
         }
         case 'suppress_regen': {
+          // Bloqueio real no servidor em `onSkyDeathHealth` + SpSnippet `HealRateMult = 0` para o hoster/cliente!
           const key = `${act.targetId}:antiRegen`;
           callActorMethod(act.targetId, 'SetActorValue', ['HealRateMult', 0]);
           executed++;
@@ -477,7 +470,7 @@ function install(mp, { log = console } = {}) {
         }
         case 'drain_stamina_percent': {
           const drainAmt = Math.max(40, Math.round(act.percent * 1.5));
-          callActorMethod(act.targetId, 'DamageActorValue', ['Stamina', drainAmt]);
+          callActorMethod(act.targetId, 'DamageActorValue', ['stamina', drainAmt]);
           executed++;
           break;
         }
@@ -571,6 +564,14 @@ function install(mp, { log = console } = {}) {
       }
     }
 
+    // Pulso imediato autoritativo para Ícor Carmesim (+Magicka/+Stamina sem dessincronizar máximos!)
+    if (res.applied.some((a) => a.id === 'crimsonIchor')) {
+      const pct = engine.getCombatModifiers(actorId).crimsonPowerBonusPercent || 35;
+      callActorMethod(actorId, 'RestoreActorValue', ['magicka', Math.round(pct * 1.2)]);
+      callActorMethod(actorId, 'RestoreActorValue', ['stamina', Math.round(pct * 1.2)]);
+      notifyActor(mp, actorId, `Ícor Carmesim ativo (+${Math.round(pct)}% poder mágico e de combate por 45s)!`);
+    }
+
     if (res.applied.length > 0) {
       syncClientActor(actorId, true);
       log.info?.(
@@ -602,16 +603,92 @@ function install(mp, { log = console } = {}) {
     return { ...res, executed };
   }
 
-  // Hook em mp.onAetheriusHit para:
-  //   1) Cancelar Unguento Cicatrizante de Viagem ao entrar em combate / levar dano
-  //   2) Quebrar Frasco da Neblina ao atacar
-  //   3) Aplicar mitigação da Pele de Pedra (flechas/virotes e golpes pesados)
-  //   4) Aplicar penalidade de Fadiga Súbita ao bloquear
-  //   5) Aplicar redução de dano causado (Ruína Abissal / Toxina Cega / Veneno Quitinoso)
+  // === Hook autoritativo em mp.onSkyDeathHealth ===
+  // Cobre TODA mudança de vida no C++ (quedas com aggressor===0, dano letal com ou sem SkyDeath,
+  // regeneração bloqueada por Soro de Prata/Toxina do Colosso e cura reduzida por Veneno Necrótico).
+  const prevOnHealth = mp.onSkyDeathHealth;
+  const wrappedOnHealth = (id, next, previous, maximum, aggressor, source = 0) => {
+    try {
+      const now = Date.now();
+      if ([next, previous, maximum].every(Number.isFinite) && maximum >= 1) {
+        const cm = engine.getCombatModifiers(id);
+
+        // 1) Janela de graça pós-Último Suspiro (3s): impede morte imediata no tick seguinte
+        if (next < previous && (lastBreathGraceUntil.get(id) || 0) > now) {
+          if (next * maximum <= 1 || next < 0.12) {
+            const pct = mp.get?.(id, 'percentages') || {};
+            mp.set?.(id, 'percentages', { ...pct, health: Math.max(previous, 0.12) });
+            return false;
+          }
+        }
+
+        // 2) Tônico de Reflexos Felinos (-50% dano de queda):
+        //    Queda no Skyrim chega no servidor com aggressor === 0 e sem golpe hostil recente!
+        if (next < previous && !aggressor && cm.fallDamageReductionPercent > 0) {
+          const recentHit = (lastHostileHitAt.get(id) || 0) > now - HOSTILE_HIT_WINDOW_MS;
+          const flags = actorFlags.get(id);
+          const hpDrop = (previous - next) * maximum;
+          if (!recentHit && !flags?.swimming && hpDrop >= 2) {
+            const reducedPct = Math.max(0, previous - (previous - next) * (1 - cm.fallDamageReductionPercent / 100));
+            if (reducedPct * maximum > 1) {
+              const pct = mp.get?.(id, 'percentages') || {};
+              mp.set?.(id, 'percentages', { ...pct, health: Math.min(1, reducedPct) });
+              if ((lastFallNoticeAt.get(id) || 0) < now - 2000) {
+                lastFallNoticeAt.set(id, now);
+                notifyActor(mp, id, `Reflexos Felinos amorteceu a queda (-${Math.round(cm.fallDamageReductionPercent)}% dano)!`);
+              }
+              return false;
+            }
+            // Se mesmo amortecido pela metade ainda seria letal, segue para o Último Suspiro abaixo!
+          }
+        }
+
+        // 3) Elixir do Último Suspiro (salva 1x de golpe/queda mortal — funciona COM ou SEM SkyDeath!)
+        if (next < previous && next * maximum <= 1 && mp.get?.(id, 'isOnline') === true) {
+          const lb = engine.tryConsumeLastBreath(id);
+          if (lb?.triggered) {
+            lastBreathGraceUntil.set(id, now + lb.graceMs);
+            const pct = mp.get?.(id, 'percentages') || {};
+            mp.set?.(id, 'percentages', { ...pct, health: lb.restoreHealthFraction });
+            notifyActor(mp, id, 'Último Suspiro ativado! Você resistiu ao golpe mortal!');
+            syncClientActor(id, true);
+            return false;
+          }
+        }
+
+        // 4) Bloqueio de regeneração (Soro de Prata / Toxina do Colosso) e Anti-Cura (Veneno Necrótico)
+        if (next > previous && !insideCatalog2Restore && !globalThis.__aetheriusInsideMagicHeal) {
+          const hpGain = (next - previous) * maximum;
+          if (cm.antiRegenActive && hpGain <= 15) {
+            return false;
+          }
+          const healMult = engine.getHealingReceivedMultiplier(id);
+          if (healMult < 1 && hpGain >= 1) {
+            const reducedNext = Math.min(1, previous + (next - previous) * healMult);
+            const pct = mp.get?.(id, 'percentages') || {};
+            mp.set?.(id, 'percentages', { ...pct, health: reducedNext });
+            return false;
+          }
+        }
+      }
+    } catch (err) {
+      log.warn?.('[alchemy-catalog2] Erro em onSkyDeathHealth:', err?.message || err);
+    }
+
+    if (typeof prevOnHealth === 'function') {
+      return prevOnHealth(id, next, previous, maximum, aggressor, source);
+    }
+    return true;
+  };
+  mp.onSkyDeathHealth = wrappedOnHealth;
+
+  // === Hook autoritativo em mp.onAetheriusHit ===
   const prevOnHit = mp.onAetheriusHit;
   const wrappedOnHit = (aggressorId, targetId, sourceId, blocked, bash, damage, ...rest) => {
     try {
-      if (aggressorId) {
+      const now = Date.now();
+      if (aggressorId && aggressorId !== targetId) {
+        if (targetId) lastHostileHitAt.set(targetId, now);
         const aggEv = engine.notifyCombatEvent(aggressorId, { isAggressor: true });
         if (aggEv.ended.includes('mistFlask')) {
           try { mp.__aetheriusMagic?.setInvisible?.(aggressorId, 0); } catch { /* ignore */ }
@@ -627,7 +704,7 @@ function install(mp, { log = console } = {}) {
           const targetCm = engine.getCombatModifiers(targetId);
           const aggCm = aggressorId ? engine.getCombatModifiers(aggressorId) : null;
 
-          // Pele de Pedra: mitiga dano de flechas/virotes ou golpes pesados (damage alto/bash)
+          // Mitigação: Pele de Pedra (flechas/virotes e golpes pesados) + debuff no agressor
           let refundPct = 0;
           const isRanged = readWeaponIsRanged(mp, sourceId);
           if (targetCm.arrowDamageReductionPercent > 0 && isRanged) {
@@ -635,23 +712,41 @@ function install(mp, { log = console } = {}) {
           } else if (targetCm.powerAttackDamageReductionPercent > 0 && (bash || dmg >= 35)) {
             refundPct = Math.max(refundPct, targetCm.powerAttackDamageReductionPercent);
           }
-
-          // Debuff no agressor (Ruína Abissal / Toxina Cega / Quitinoso) reduz dano efetivo
           if (aggCm && aggCm.damageDealtPenaltyPercent > 0) {
             refundPct = Math.min(60, refundPct + aggCm.damageDealtPenaltyPercent);
           }
-
           if (refundPct > 0) {
             const refund = Math.round(dmg * (refundPct / 100) * 10) / 10;
             if (refund >= 1 && mp.get?.(targetId, 'isDead') === false) {
-              callActorMethod(targetId, 'RestoreActorValue', ['Health', refund]);
+              callActorMethod(targetId, 'RestoreActorValue', ['health', refund]);
             }
           }
 
-          // Fadiga Súbita: ao bloquear, drena stamina extra proporcional
-          if (blocked && targetCm.defenseStaminaCostIncreasePercent > 0) {
-            const extraDrain = Math.max(4, Math.round(dmg * (targetCm.defenseStaminaCostIncreasePercent / 100) * 0.4));
-            callActorMethod(targetId, 'DamageActorValue', ['Stamina', extraDrain]);
+          // Amplificação autoritativa: Ruína Abissal / Dwemer (quebra de armadura cap 40%) + Ícor Carmesim
+          let bonusDmgPct = 0;
+          if (targetCm.armorBreakPercent > 0) {
+            bonusDmgPct += targetCm.armorBreakPercent * 0.5;
+          }
+          if (aggCm && aggCm.crimsonPowerBonusPercent > 0) {
+            bonusDmgPct += aggCm.crimsonPowerBonusPercent * 0.5;
+          }
+          if (bonusDmgPct > 0 && mp.get?.(targetId, 'isDead') === false) {
+            const extraDmg = Math.round(dmg * (bonusDmgPct / 100) * 10) / 10;
+            if (extraDmg >= 1) {
+              callActorMethod(targetId, 'DamageActorValue', ['health', extraDmg]);
+            }
+          }
+
+          // Bloqueio: Equilíbrio Férreo devolve stamina; Fadiga Súbita drena stamina extra
+          if (blocked) {
+            if (targetCm.dodgeStaminaCostReductionPercent > 0) {
+              const refundStam = Math.max(3, Math.round(dmg * (targetCm.dodgeStaminaCostReductionPercent / 100) * 0.35));
+              callActorMethod(targetId, 'RestoreActorValue', ['stamina', refundStam]);
+            }
+            if (targetCm.defenseStaminaCostIncreasePercent > 0) {
+              const extraDrain = Math.max(4, Math.round(dmg * (targetCm.defenseStaminaCostIncreasePercent / 100) * 0.4));
+              callActorMethod(targetId, 'DamageActorValue', ['stamina', extraDrain]);
+            }
           }
         }
       }
@@ -666,23 +761,83 @@ function install(mp, { log = console } = {}) {
   };
   mp.onAetheriusHit = wrappedOnHit;
 
-  // Tick de 1s: expira buffs e sincroniza snapshot dos jogadores online
+  // === Tick de 1s NO SERVIDOR (100% autoritativo — zero rollback do CropRegeneration!) ===
   const tickTimer = setInterval(() => {
     try {
       const online = mp.get?.(0, 'onlinePlayers');
       if (!Array.isArray(online)) return;
+      const now = Date.now();
       const onlineSet = new Set(online);
+
       for (const id of Array.from(lastClientSig.keys())) {
         if (!onlineSet.has(id)) {
           lastClientSig.delete(id);
+          actorFlags.delete(id);
+          lastHostileHitAt.delete(id);
+          lastBreathGraceUntil.delete(id);
+          lastFallNoticeAt.delete(id);
+          lastStaminaPct.delete(id);
           engine.onDisconnect(id);
         }
       }
-      const expiredBatches = engine.purgeAllExpired();
+
+      const expiredBatches = engine.purgeAllExpired(now);
       for (const batch of expiredBatches) {
         if (onlineSet.has(batch.actorId)) syncClientActor(batch.actorId, true);
       }
+
       for (const actorId of online) {
+        if (mp.get?.(actorId, 'isDead') === true) continue;
+        const pct = mp.get?.(actorId, 'percentages') || null;
+        const flags = actorFlags.get(actorId) || { inCombat: false, swimming: false, sprinting: false };
+        const inCombat = flags.inCombat || engine.isInCombatLockout(actorId, now);
+
+        // 1) Unguento Cicatrizante de Viagem: +2 HP/s e +3 Stamina/s NO SERVIDOR (somente fora de combate!)
+        if (engine.hasEffect(actorId, 'travelSalve', now)) {
+          if (inCombat) {
+            engine.removeBuff(actorId, 'travelSalve', 'entered_combat', now);
+            syncClientActor(actorId, true);
+          } else if (pct) {
+            if (Number(pct.health) < 0.999) {
+              callActorMethod(actorId, 'RestoreActorValue', ['health', engine.balance.field.travelSalveHealthPerSecond]);
+            }
+            if (Number(pct.stamina) < 0.999) {
+              callActorMethod(actorId, 'RestoreActorValue', ['stamina', engine.balance.field.travelSalveStaminaPerSecond]);
+            }
+          }
+        }
+
+        // 2) Poção das Profundezas: recupera Stamina ao nadar NO SERVIDOR
+        if (engine.hasEffect(actorId, 'depths', now) && flags.swimming && pct && Number(pct.stamina) < 0.999) {
+          callActorMethod(actorId, 'RestoreActorValue', ['stamina', engine.balance.field.depthsSwimStaminaRestorePerSecond]);
+        }
+
+        // 3) Elixir do Peregrino: reduz gasto de Stamina em Sprint fora de combate NO SERVIDOR
+        if (engine.hasEffect(actorId, 'pilgrim', now) && flags.sprinting && !inCombat && pct && Number(pct.stamina) < 0.999) {
+          const refund = Math.max(2, Math.round((engine.balance.field.pilgrimSprintStaminaRefundPercent / 100) * 12));
+          callActorMethod(actorId, 'RestoreActorValue', ['stamina', refund]);
+        }
+
+        // 4) Elixir da Mente Desperta: quebra regen delay ao encostar no piso de Magicka NO SERVIDOR
+        if (engine.hasEffect(actorId, 'awakeMind', now) && pct && Number(pct.magicka) <= 0.05) {
+          callActorMethod(actorId, 'RestoreActorValue', ['magicka', engine.balance.combat.awakeMindZeroFloorPulse]);
+        }
+
+        // 5) Elixir do Equilíbrio Férreo: devolve parte de quedas bruscas de Stamina (esquiva TK Dodge) NO SERVIDOR
+        if (pct && Number.isFinite(Number(pct.stamina))) {
+          const curStam = Number(pct.stamina);
+          const prevStam = lastStaminaPct.get(actorId);
+          lastStaminaPct.set(actorId, curStam);
+          if (typeof prevStam === 'number' && prevStam - curStam >= 0.12) {
+            const ironPct = engine.getCombatModifiers(actorId, now).dodgeStaminaCostReductionPercent;
+            if (ironPct > 0) {
+              const estSpent = (prevStam - curStam) * 100;
+              const refund = Math.max(3, Math.round(estSpent * (ironPct / 100)));
+              callActorMethod(actorId, 'RestoreActorValue', ['stamina', refund]);
+            }
+          }
+        }
+
         syncClientActor(actorId, false);
       }
     } catch { /* ignore */ }
@@ -731,6 +886,7 @@ function install(mp, { log = console } = {}) {
       for (const t of tempTimers.values()) clearTimeout(t);
       tempTimers.clear();
       if (mp.onAetheriusHit === wrappedOnHit) mp.onAetheriusHit = prevOnHit;
+      if (mp.onSkyDeathHealth === wrappedOnHealth) mp.onSkyDeathHealth = prevOnHealth;
       delete mp.__aetheriusAlchemyCatalog2;
       if (globalThis.aetheriusAlchemyCatalog2 === api) delete globalThis.aetheriusAlchemyCatalog2;
       if (globalThis.aetheriusAlchemyDamagePort === damagePort) delete globalThis.aetheriusAlchemyDamagePort;
@@ -740,8 +896,8 @@ function install(mp, { log = console } = {}) {
   mp.__aetheriusAlchemyCatalog2 = api;
   globalThis.aetheriusAlchemyCatalog2 = api;
   globalThis.aetheriusAlchemyDamagePort = damagePort;
-  log.info?.(`[alchemy-catalog2] Runtime dos 42 efeitos do Catálogo 2 ativo (config=${engine.balance.configVersion}) + porta DamageSystem exposta.`);
+  log.info?.(`[alchemy-catalog2] Runtime autoritativo dos 42 efeitos do Catálogo 2 ativo (config=${engine.balance.configVersion}) + hook onSkyDeathHealth + porta DamageSystem.`);
   return api;
 }
 
-module.exports = { install, catalog2ClientOwner, CLIENT_PROP };
+module.exports = { install, catalog2ClientOwner, CLIENT_PROP, FLAGS_EVENT };
