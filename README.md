@@ -60,8 +60,9 @@ Resumo das pendências obrigatórias antes da versão final (detalhes completos 
 3. Expor porta de leitura somente-leitura das poções para o `DamageSystem`.
 4. Definir a receita definitiva de criação do **Elixir de Purificação** (`0x0811`) e substituir `Selo da Lua Psicodélica (Placeholder)` (`0x0832`) pelo item definitivo dos Caçadores.
 5. Alinhar os tokens CSS próprios de `.ga-old-shell` em `alchemy-module.css` diretamente aos tokens oficiais do `AetheriusUI_Core` e aplicar o patch cirúrgico do selo de Tolerância à Toxicidade (`integrations/aetherius-ui-core/toxicity-hud.md`) no `index.html` oficial do cliente.
-6. Conferir/limpar `COBJ` legados de `CraftingCookpot` no `GuildAlchemy.esp` (agora que os solventes já estão no Ofício Auxiliar).
-7. Enviar a documentação consolidada de `Alquimista` para o `AETHERIUS-ACERVO-DE-INFORMACOES`.
+6. Conferir/limpar `COBJ` legados de `CraftingCookpot` e remover a bancada de alquimia legada no **Caldeirão de Arcadia (*Arcadia's Cauldron*)** dentro de `GuildAlchemy.esp`.
+7. Implementar os **42 novos efeitos exclusivos do Catálogo 2** (`docs/novas-pocoes-nao-looteaveis.md`, cobrindo os 94 ingredientes não-looteáveis e descartando `Fortalecer Persuasão` e `Visão Noturna` T5) e definir a **Poção de Sangue do Vampiro** separadamente.
+8. Enviar a documentação consolidada de `Alquimista` para o `AETHERIUS-ACERVO-DE-INFORMACOES`.
 
 ---
 
@@ -74,6 +75,8 @@ node --check Data/MeridianUI/aetheriusui/modules/professions/alchemy/alchemy-mod
 
 ## Guias adicionais
 - [Pontos pendentes até o final da versão](PONTOS_PENDENTES_VERSAO_FINAL.md)
+- [Novas poções, soros, óleos e venenos exclusivos (Catálogo 2 — 42 receitas / 94 ingredientes)](docs/novas-pocoes-nao-looteaveis.md)
+- [Planejamento completo v4 — 181 ingredientes com tiers](docs/planejamento-alquimia-v4-completo-com-tiers.md)
 - [Integração com `AetheriusUI_Core`](integrations/aetherius-ui-core/README.md)
 - [Integração com `AetheriusGameplayCore`](integrations/aetherius-gameplay-core/README.md)
 - [Teste no kit privado (`AETHERIUS-TESTE-DANO`)](integrations/local-test-kit/README.md)

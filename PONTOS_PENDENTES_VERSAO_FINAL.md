@@ -21,18 +21,26 @@ Documento vivo atualizado a cada envio para o Git (`https://github.com/NaoTemJuj
    - *Situação atual:* as receitas `Lua Psicodélica (300s)` (`0x081E`) e `Lua Psicodélica — Cristalizada (360s)` (`0x0831`) já validam esse requisito no inventário via `Ofício Auxiliar`. Substituir pelo item/selo definitivo da guilda dos Caçadores antes do release.
 7. **Balanceamento final de economia e remoção dos atalhos de teste local**
    - Desativar `ALCHEMY_LOCAL_TEST_RANK`, `ALCHEMY_LOCAL_TEST_QASMOKE` e entrega automática do kit de teste em produção (`iniciar_local.bat` / `.env` de produção).
+8. **Remover bancada de alquimia legada no Caldeirão de Arcadia (*Arcadia's Cauldron*)**
+   - *Onde está:* `GuildAlchemy.esp` (referência `REFR` antiga de `GuildAlchemy_Workbench` / `0x000800` posicionada dentro da célula `WhiterunArcadiasCauldron`).
+   - *Pendência:* excluir essa `REFR` legada de `GuildAlchemy.esp` (e sincronizar a cópia do ESP no mod/servidor) para não sobrar uma bancada antiga dentro do Caldeirão de Arcadia.
+9. **Implementar os 42 novos efeitos exclusivos do Catálogo 2 (94 ingredientes não-looteáveis)**
+   - *Especificação fechada:* [`docs/novas-pocoes-nao-looteaveis.md`](docs/novas-pocoes-nao-looteaveis.md) + catálogo base [`docs/planejamento-alquimia-v4-completo-com-tiers.md`](docs/planejamento-alquimia-v4-completo-com-tiers.md).
+   - *Pendência:* criar os `42` novos `MGEF`s em `GuildAlchemy.esp` calibrados para o teto Mestre (`15.00×` / `17.25×` concentrado, `1` eixo escalável por efeito), substituir os efeitos antigos dos `94` `INGR` do Catálogo 2 (**descartando oficialmente `Fortalecer Persuasão` e `Visão Noturna` T5**), cadastrar os novos efeitos de Aprendiz/Adepto/Especialista em `server/config/alchemy-defaults.json` (`rankEffectLimits`) e conectar os ganchos nos módulos do servidor (`survival-service.js`, `skydeath`, `aetheriusWeaponPoison.ts`, `supernatural-service.js`, `magic-service.js`).
+10. **Definir a Poção de Sangue do Vampiro (etapa separada do *Ícor Carmesim*)**
+    - *Pendência:* especificar e implementar receita dedicada para reposição emergencial da Reserva de Sangue (`mp.__aetheriusBloodReserve`) sem `Restore Health` puro (para não ser vetada por `vampire-healing.js`).
 
 ## 3. UI e HUD (`AetheriusUI_Core`)
-8. **Redesign visual da bancada (`alchemy-module.js` e `alchemy-module.css`) — implementado localmente**
-   - *Situação atual:* layout com paleta oficial do jogo (`rgba(0,0,0,0.75)`), botões clássicos, abas separadas (`Síntese & Refino` / `Ofício Auxiliar`), remoção do bloco `Fardo Tóxico`, `02 · Ressonância` com círculo equilátero `120°`, barra inferior em linha única e **Despensa Auxiliar** exclusiva na aba `Ofício Auxiliar` já aplicado em `Data/MeridianUI/aetheriusui/modules/professions/alchemy/`. Pendente apenas validação final no cliente oficial.
-9. **Selo visual (HUD) de Tolerância à Toxicidade — implementado localmente (`toxicity-hud.md`)**
-   - *Situação atual:* implementado no `#survival-hud` imediatamente à esquerda de Fome (`order: 0`), começando 100% cheio em verde (`#6fd957`), esvaziando conforme a toxicidade sobe, mudando para âmbar (`#e0b241`) em `66%–89%` e pulsando em vermelho (`#d0574a`, `step-end`) em `≥ 90%` (Estágio 5), conectado à property `alchemyToxicity` via `window.setAlchemyToxicityHud`. Guia cirúrgico de integração em `integrations/aetherius-ui-core/toxicity-hud.md`; pendente apenas merge no `index.html` oficial do cliente.
-10. **Alinhar tokens CSS de `alchemy-module.css` ao `AetheriusUI_Core`**
-   - *Onde está:* `Data/MeridianUI/aetheriusui/modules/professions/alchemy/alchemy-module.css` (`.ga-old-shell`).
-   - *Pendência:* substituir tokens próprios (`--ink`, `--emerald`, `--gold`, `--line`) diretamente pelos tokens oficiais do `AetheriusUI_Core` (`--accent`, `--text`, `--muted`, `--line` definidos em `styles.css`).
+11. **Redesign visual da bancada (`alchemy-module.js` e `alchemy-module.css`) — implementado localmente**
+    - *Situação atual:* layout com paleta oficial do jogo (`rgba(0,0,0,0.75)`), botões clássicos, abas separadas (`Síntese & Refino` / `Ofício Auxiliar`), remoção do bloco `Fardo Tóxico`, `02 · Ressonância` com círculo equilátero `120°`, barra inferior em linha única e **Despensa Auxiliar** exclusiva na aba `Ofício Auxiliar` já aplicado em `Data/MeridianUI/aetheriusui/modules/professions/alchemy/`. Pendente apenas validação final no cliente oficial.
+12. **Selo visual (HUD) de Tolerância à Toxicidade — implementado localmente (`toxicity-hud.md`)**
+    - *Situação atual:* implementado no `#survival-hud` imediatamente à esquerda de Fome (`order: 0`), começando 100% cheio em verde (`#6fd957`), esvaziando conforme a toxicidade sobe, mudando para âmbar (`#e0b241`) em `66%–89%` e pulsando em vermelho (`#d0574a`, `step-end`) em `≥ 90%` (Estágio 5), conectado à property `alchemyToxicity` via `window.setAlchemyToxicityHud`. Guia cirúrgico de integração em `integrations/aetherius-ui-core/toxicity-hud.md`; pendente apenas merge no `index.html` oficial do cliente.
+13. **Alinhar tokens CSS de `alchemy-module.css` ao `AetheriusUI_Core`**
+    - *Onde está:* `Data/MeridianUI/aetheriusui/modules/professions/alchemy/alchemy-module.css` (`.ga-old-shell`).
+    - *Pendência:* substituir tokens próprios (`--ink`, `--emerald`, `--gold`, `--line`) diretamente pelos tokens oficiais do `AetheriusUI_Core` (`--accent`, `--text`, `--muted`, `--line` definidos em `styles.css`).
 
 > **Nota sobre Venenos em Armas:** o sistema de venenos em armas foi separado para o repositório independente [`NaoTemJuju/Aetherius_Veneno`](https://github.com/NaoTemJuju/Aetherius_Veneno) (com chave `ENABLE_WEAPON_POISON`, testes unitários e documentação no padrão do Acervo).
 
 ## 4. Documentação e Acervo (`AETHERIUS-ACERVO-DE-INFORMACOES`)
-11. **Atualizar documentação oficial de `Alquimista` no Acervo**
+14. **Atualizar documentação oficial de `Alquimista` no Acervo**
    - Atualizar `02-sistemas/profissoes/README.md` e `catalogo-e-progressao.md` (onde `Alquimista` ainda consta como pendente), criar o documento/diário de Alquimia e registrar ADRs finais (concentração, borra, pesquisa, kit portátil, frasco cristalizado, assinatura, toxicidade/Elixir de Purificação e Lua Psicodélica).
