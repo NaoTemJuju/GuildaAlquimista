@@ -71,7 +71,14 @@ function createAlchemyService({
   function buildAuxView(inv, rank) {
     const idx = rankIndex(rank);
     const auxCounts = inv.auxCountsByKey instanceof Map ? inv.auxCountsByKey : new Map();
-    return getAuxRecipeList().map(recipe => {
+    return getAuxRecipeList()
+      .filter(recipe => {
+        const reqItemKey = recipe.requiredItem?.key ? normalizeFormKey(recipe.requiredItem.key) : '';
+        if (!reqItemKey) return true;
+        const reqItemCount = Number(auxCounts.get(reqItemKey) ?? inv.inventoryByDefId?.get(reqItemKey) ?? 0);
+        return reqItemCount >= 1;
+      })
+      .map(recipe => {
       let maxOps = config.maxOperations ?? 100;
       const inputs = recipe.inputs.map(inp => {
         const key = normalizeFormKey(inp.key);

@@ -805,3 +805,82 @@ test('failed brew awards Borra Alquímica and craftAuxiliary recycles borra or c
   assert.equal(cryst.bottles, 2);
   assert.equal(auxCommits[1].outputKey, 'GuildAlchemy.esp|00080E');
 });
+
+test('psychedelic moon recipe is crystallized-only and hidden unless the Seal is in inventory', async () => {
+  const localConfig = loadDefaultAlchemyConfig();
+  assert.equal(localConfig.research?.auxiliaryRecipes?.psychedelicMoon, undefined);
+  assert.equal(localConfig.research?.auxiliaryRecipes?.psychedelicMoonCrystallized?.id, 'psychedelic_moon_crystallized');
+
+  const catalog = buildTestCatalog();
+  const inv = new Map([['ing:wheat', 5]]);
+  const auxCounts = new Map([
+    ['Skyrim.esm|0D8E3F', 3],
+    ['Skyrim.esm|03AD76', 3],
+    ['Skyrim.esm|0B701A', 3],
+    ['Alchemy Requires Bottles Redux.esp|000800', 5],
+    ['GuildAlchemy.esp|00080E', 2]
+  ]);
+  const auxCommits = [];
+
+  const service = createAlchemyService({
+    config: localConfig,
+    professionPort: {
+      async getCareer() { return { professionId: 'alchemist', rank: 'specialist', revision: 1 }; },
+      async authorizeActivity(_ctx, i) { return { allowed: true, operationId: i.operationId }; },
+      async settleActivity() {}
+    },
+    inventoryPort: {
+      async getAlchemyInventory() {
+        return {
+          bottles: auxCounts.get('Alchemy Requires Bottles Redux.esp|000800') || 0,
+          crystallizedBottles: auxCounts.get('GuildAlchemy.esp|00080E') || 0,
+          dregsCount: 0,
+          auxCountsByKey: auxCounts,
+          alchemySkill: 60,
+          inventoryByDefId: inv,
+          catalogByDefId: catalog
+        };
+      },
+      async commitAlchemy() { return { resultRef: 'ok' }; },
+      async commitAuxiliary(_ctx, op) {
+        auxCommits.push(op);
+        for (const [k, cnt] of Object.entries(op.costs)) {
+          auxCounts.set(k, (auxCounts.get(k) || 0) - cnt);
+        }
+        auxCounts.set(op.outputKey, (auxCounts.get(op.outputKey) || 0) + op.outputCount);
+        return { resultRef: 'aux-ok' };
+      }
+    }
+  });
+
+  // Sem o selo no inventário: opção não aparece em auxiliaryRecipes e preparo falha
+  const viewWithoutSeal = await service.getSnapshot({ sessionId: 's1', characterId: 'c1' }, { stationKey: 'whiterun-bench' });
+  assert.equal(viewWithoutSeal.auxiliaryRecipes.some(r => r.id.includes('psychedelic_moon')), false);
+
+  await assert.rejects(
+    () => service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'psychedelic_moon', operations: 1 }),
+    err => err.code === 'AUX_RECIPE_NOT_FOUND'
+  );
+  await assert.rejects(
+    () => service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'psychedelic_moon_crystallized', operations: 1 }),
+    err => err.code === 'MISSING_REQUIRED_ITEM'
+  );
+
+  // Com o selo no inventário: apenas a versão cristalizada aparece e pode ser preparada
+  auxCounts.set('GuildAlchemy.esp|000832', 1);
+  const viewWithSeal = await service.getSnapshot({ sessionId: 's1', characterId: 'c1' }, { stationKey: 'whiterun-bench' });
+  const moonRecipes = viewWithSeal.auxiliaryRecipes.filter(r => r.id.includes('psychedelic_moon'));
+  assert.equal(moonRecipes.length, 1);
+  assert.equal(moonRecipes[0].id, 'psychedelic_moon_crystallized');
+  assert.equal(moonRecipes[0].canCraft, true);
+  assert.equal(moonRecipes[0].reason, '');
+  assert.equal(moonRecipes[0].requiredItem?.owned, true);
+  assert.equal(moonRecipes[0].inputs.some(i => i.key === 'GuildAlchemy.esp|00080E'), true);
+  assert.equal(moonRecipes[0].inputs.some(i => i.key === 'Alchemy Requires Bottles Redux.esp|000800'), false);
+
+  const crafted = await service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'psychedelic_moon_crystallized', operations: 1 });
+  assert.equal(crafted.ok, true);
+  assert.equal(auxCommits.length, 1);
+  assert.equal(auxCommits[0].outputKey, 'GuildAlchemy.esp|000831');
+  assert.equal(auxCounts.get('GuildAlchemy.esp|00080E'), 1);
+});

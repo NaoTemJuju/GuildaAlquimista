@@ -374,32 +374,15 @@
             { "key": "Skyrim.esm|034CDF", "name": "Porção de Sal", "count": 1 }
           ]
         },
-        "psychedelicMoon": {
-          "id": "psychedelic_moon",
-          "name": "Lua Psicodélica (300s)",
-          "description": "Fórmula secreta dos Caçadores (duração 300s, toxicidade +95). Requer cargo Especialista+ e Selo da Lua Psicodélica (Placeholder) no inventário.",
-          "output": "GuildAlchemy.esp|00081E",
-          "outputName": "Lua Psicodélica",
-          "outputCount": 1,
-          "minRank": "specialist",
-          "requiredItem": { "key": "GuildAlchemy.esp|000832", "name": "Selo da Lua Psicodélica (Placeholder)" },
-          "seconds": 8.0,
-          "inputs": [
-            { "key": "Skyrim.esm|0D8E3F", "name": "Açúcar Lunar", "count": 1 },
-            { "key": "Skyrim.esm|03AD76", "name": "Pó de Vampiro", "count": 1 },
-            { "key": "Skyrim.esm|0B701A", "name": "Raiz de Nirn Carmesim", "count": 1 },
-            { "key": "Alchemy Requires Bottles Redux.esp|000800", "name": "Garrafa Vazia", "count": 1 }
-          ]
-        },
         "psychedelicMoonCrystallized": {
           "id": "psychedelic_moon_crystallized",
           "name": "Lua Psicodélica — Cristalizada (360s)",
-          "description": "Versão em Frasco Cristalizado (+20% duração: 360s, toxicidade +95). Requer cargo Especialista+ e Selo da Lua Psicodélica (Placeholder) no inventário.",
+          "description": "Fórmula restrita dos Caçadores em Frasco Cristalizado (duração 360s, toxicidade +95). Requer cargo Especialista+ e Fórmula Selada: Lua Psicodélica no inventário.",
           "output": "GuildAlchemy.esp|000831",
           "outputName": "Lua Psicodélica (Cristalizada)",
           "outputCount": 1,
           "minRank": "specialist",
-          "requiredItem": { "key": "GuildAlchemy.esp|000832", "name": "Selo da Lua Psicodélica (Placeholder)" },
+          "requiredItem": { "key": "GuildAlchemy.esp|000832", "name": "Fórmula Selada: Lua Psicodélica" },
           "seconds": 8.0,
           "inputs": [
             { "key": "Skyrim.esm|0D8E3F", "name": "Açúcar Lunar", "count": 1 },
