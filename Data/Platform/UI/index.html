@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>SkyMP Heavy RP - UI (VOIP only)</title>
+<style>
+    /* Aetherius: fonte Sovngarde Bold (Mist, SIL OFL 1.1, fonts/Sovngarde-OFL.txt) em toda a UI. */
+    @font-face { font-family: Sovngarde; src: url('fonts/Sovngarde-Bold.ttf') format('truetype'); font-weight: 400 700; font-display: block; }
+    * { margin: 0; padding: 0; box-sizing: border-box; font-family: Sovngarde, Georgia, serif !important; }
+    body {
+      overflow: hidden;
+      font-family: 'Segoe UI', sans-serif;
+      background: transparent;
+      color: white;
+    }
+
+    /* === VOIP HUD === */
+    #voip-hud {
+      display: none !important; /* lista de jogadores ao alcance da voz removida (18/11) */
+      position: fixed;
+      bottom: 20px;
+      left: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 100;
+    }
+    .voip-peer {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      background: rgba(0,0,0,0.55);
+      border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 20px;
+      padding: 4px 12px 4px 8px;
+      font-size: 13px;
+      transition: opacity 0.3s;
+    }
+    .voip-peer .icon {
+      width: 10px; height: 10px;
+      border-radius: 50%;
+      background: #4caf50;
+      /* Aetherius: pisca em 2 tempos (step-end) em vez de pulso suave. No CEF
+         cada quadro animado é uma cópia que espera a GPU; pulso suave = 30 cópias
+         por segundo, e com a GPU ocupada isso travava o jogo. */
+      animation: pulse 1.2s step-end infinite;
+    }
+    .voip-peer.muted .icon { background: #e53935; animation: none; }
+    @keyframes pulse {
+      0%, 100% { opacity: 1; }
+      50%       { opacity: 0.4; }
+    }
+    .voip-peer .vol-bar {
+      width: 50px; height: 4px;
+      background: rgba(255,255,255,0.2);
+      border-radius: 2px;
+      overflow: hidden;
+    }
+    .voip-peer .vol-fill {
+      height: 100%;
+      background: #4caf50;
+      transition: width 0.4s;
+    }
+
+    /* === STATUS: bolinha verde no canto superior esquerdo === */
+    #voip-status {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      z-index: 100;
+    }
+    #voip-status.visible { display: flex; }
+
+    #voip-status .dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: #4caf50;
+      box-shadow: 0 0 6px rgba(76,175,80,0.8);
+    }
+
+    /* Barra de 3 níveis (alcance: sussurro / normal / grito) */
+    #voip-range-bar {
+      display: flex;
+      gap: 3px;
+      align-items: flex-end;
+    }
+    #voip-range-bar .range-segment {
+      width: 8px;
+      height: 8px;
+      border-radius: 2px;
+      background: rgba(255,255,255,0.18);
+      transition: background 0.15s, height 0.15s;
+    }
+    #voip-range-bar .range-segment:nth-child(2) { height: 12px; }
+    #voip-range-bar .range-segment:nth-child(3) { height: 16px; }
+    #voip-range-bar .range-segment.active:nth-child(1) { background: #4caf50; }
+    #voip-range-bar .range-segment.active:nth-child(2) { background: #fdd835; }
+    #voip-range-bar .range-segment.active:nth-child(3) { background: #e53935; }
+
+    /* === POP-UP: acesso encerrado (ban / whitelist) === */
+    #access-revoked {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,0.72);
+      z-index: 10000;
+    }
+    #access-revoked.visible { display: flex; }
+    #access-revoked .panel {
+      width: min(460px, calc(100vw - 48px));
+      padding: 28px 28px 24px;
+      border-radius: 10px;
+      border: 1px solid rgba(229,57,53,0.55);
+      background: rgba(12,12,15,0.96);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+      text-align: center;
+    }
+    #access-revoked h1 {
+      font-size: 20px;
+      font-weight: 700;
+      color: #ef5350;
+      margin-bottom: 12px;
+    }
+    #access-revoked-reason { white-space: pre-line; }
+    #access-revoked p {
+      font-size: 15px;
+      line-height: 1.5;
+      color: #f5f1e8;
+      margin-bottom: 8px;
+      word-wrap: break-word;
+    }
+    #access-revoked .hint {
+      font-size: 12px;
+      color: rgba(245,241,232,0.6);
+      margin-bottom: 20px;
+    }
+    #access-revoked button {
+      padding: 10px 36px;
+      border: none;
+      border-radius: 6px;
+      background: #e53935;
+      color: white;
+      font-size: 15px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    #access-revoked button:hover { background: #f4511e; }
+
+    /* === POP-UP: conexão com o servidor perdida === */
+    #server-down {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0,0,0,0.72);
+      z-index: 9999;
+    }
+    #server-down.visible { display: flex; }
+    #server-down .panel {
+      width: min(460px, calc(100vw - 48px));
+      padding: 28px 28px 24px;
+      border-radius: 10px;
+      border: 1px solid rgba(187,161,107,0.55);
+      background: rgba(12,12,15,0.96);
+      box-shadow: 0 12px 40px rgba(0,0,0,0.6);
+      text-align: center;
+    }
+    #server-down h1 {
+      font-size: 20px;
+      font-weight: 700;
+      color: #e0c388;
+      margin-bottom: 12px;
+    }
+    #server-down p {
+      font-size: 15px;
+      line-height: 1.5;
+      color: #f5f1e8;
+      margin-bottom: 20px;
+      min-height: 22px;
+    }
+    #server-down .actions {
+      display: flex;
+      gap: 12px;
+      justify-content: center;
+    }
+    #server-down button {
+      padding: 10px 28px;
+      border: none;
+      border-radius: 6px;
+      color: white;
+      font-size: 15px;
+      font-weight: 700;
+      font-family: inherit;
+      cursor: pointer;
+    }
+    #server-down button:disabled { opacity: 0.55; cursor: default; }
+    #server-down-reconnect { background: #3c8c5a; }
+    #server-down-reconnect:hover:not(:disabled) { background: #46a068; }
+    #server-down-close { background: #5a5a60; }
+    #server-down-close:hover:not(:disabled) { background: #6c6c73; }
+
+    /* .chat-log {
+      position: fixed;
+      left: 24px;
+      bottom: 34px;
+      width: min(480px, calc(100vw - 48px));
+      max-height: 34vh;
+      display: flex;
+      flex-direction: column-reverse;
+      gap: 4px;
+      overflow: hidden;
+      pointer-events: none;
+      z-index: 260;
+    }
+    .chat-line {
+      padding: 6px 12px;
+      border-radius: 7px;
+      border: 1px solid rgba(187,161,107,0.4);
+      background: rgba(10,10,13,0.88);
+      color: #f5f1e8;
+      font-size: 13px;
+      line-height: 1.4;
+      opacity: 1;
+      transition: opacity 1.1s ease;
+      word-wrap: break-word;
+      white-space: pre-wrap;
+    }
+    .chat-line.fade { opacity: 0; }
+
+    .chat-input-box {
+      position: fixed;
+      left: 24px;
+      bottom: 8px;
+      width: min(480px, calc(100vw - 48px));
+      z-index: 261;
+    }
+    .chat-input-box input {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 8px 12px;
+      border-radius: 7px;
+      border: 1px solid rgba(187,161,107,0.5);
+      background: rgba(10,10,13,0.92);
+      color: #f5f1e8;
+      font-size: 13px;
+      font-family: inherit;
+    }
+    .chat-input-box input:focus {
+      outline: none;
+      border-color: #bba16b;
+    } */
+  </style>
+<link rel="stylesheet" href="admin-panel/admin.css">
+<link rel="stylesheet" href="residences/style.css">
+</head>
+<body>
+
+<div id="voip-status">
+  <div class="dot"></div>
+  <div id="voip-range-bar">
+    <div class="range-segment"></div>
+    <div class="range-segment"></div>
+    <div class="range-segment"></div>
+  </div>
+</div>
+
+<div id="voip-hud"></div>
+
+<div id="server-down" role="alertdialog" aria-labelledby="server-down-title" aria-describedby="server-down-message">
+  <div class="panel">
+    <h1 id="server-down-title">Conexão perdida</h1>
+    <p id="server-down-message"></p>
+    <div class="actions">
+      <button type="button" id="server-down-reconnect">Reconectar</button>
+      <button type="button" id="server-down-close">Fechar</button>
+    </div>
+  </div>
+</div>
+
+<div id="access-revoked" role="alertdialog" aria-labelledby="access-revoked-title" aria-describedby="access-revoked-reason">
+  <div class="panel">
+    <h1 id="access-revoked-title">Acesso encerrado</h1>
+    <p id="access-revoked-reason"></p>
+    <p class="hint">O jogo será fechado ao confirmar.</p>
+    <button type="button" id="access-revoked-confirm">Confirmar</button>
+  </div>
+</div>
+
+<!-- <div id="chat-log" class="chat-log" aria-live="polite"></div>
+<div class="chat-input-box">
+  <input type="text" id="chat-input" placeholder="Digite um comando (ex: /voz) e pressione Enter" autocomplete="off">
+</div> -->
+
+<script src="aetherius-host.js"></script>
+<script src="bootstrap.js"></script>
+<style>
+  #aetherius-widgets:not(:empty) { position: fixed; inset: 0; z-index: 9000; display: grid; place-items: center; background: rgba(0,0,0,.6); }
+  .aetherius-form { color: #eee; background: #16191e; border: 1px solid #a68a55; padding: 28px; width: min(420px, 90vw); font-family: sans-serif; }
+  .aetherius-form input, .aetherius-form button { box-sizing: border-box; display: block; width: 100%; padding: 12px; margin: 10px 0; }
+  #aetherius-focus-hint { position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%); z-index: 10000; color: #fff; background: #171717; padding: 14px; font-family: sans-serif; }
+</style>
+<div id="aetherius-focus-hint" hidden role="status">A interface aguarda foco. Feche a outra janela e pressione Enter ou F6 para tentar novamente.</div>
+<div id="aetherius-widgets"></div>
+<script src="widgets.js"></script>
+<script>
+  if (typeof mp === 'undefined') {
+    window.mp = {
+      trigger: (ev, data) => console.log('[mock] trigger:', ev, data),
+      events: { add: (ev, cb) => console.log('[mock] event registered:', ev) }
+    };
+  }
+
+  const state = {
+    actorId: null,
+    muted: false,
+    talking: false,
+    voiceMode: 'normal',
+    peers: new Map(),
+    ws: null,
+    voiceFatal: false,
+    relayPeers: new Map(),
+    peerPositions: new Map(), // actorId -> [x, y, z] de quem fala (proximity_update)
+    peerDistances: new Map(), // actorId -> distância em unidades (proximity_update)
+    voiceOut: null, // limitador comum das vozes (voiceOutput)
+    relayHeard: false,
+    audioCtx: null,
+    localStream: null
+  };
+
+  function normalizePayload(data) {
+    if (!data) return {};
+    if (typeof data === 'string') {
+      try { return JSON.parse(data); } catch { return {}; }
+    }
+    return data;
+  }
+
+  function sendUiEvent(type, data) {
+    if (typeof window.skyrimPlatform === 'undefined' ||
+        typeof window.skyrimPlatform.sendMessage !== 'function') {
+      return;
+    }
+    window.skyrimPlatform.sendMessage('cef::ui:event', type, data || {});
+  }
+
+  // function sendChatCommand(command) {
+  //   if (!command) return;
+  //   sendUiEvent('cef::chat:send', command);
+  // }
+
+  // const CHAT_LOG_MAX_LINES = 40;
+  // const CHAT_LOG_FADE_AFTER_MS = 18000;
+  // const CHAT_LOG_REMOVE_AFTER_MS = 1200;
+
+  // function showInteractionToast(message) {
+  //   const log = document.getElementById('chat-log');
+  //   if (!log || !message) return;
+
+  //   const line = document.createElement('div');
+  //   line.className = 'chat-line';
+  //   line.textContent = message;
+  //   log.appendChild(line);
+
+  //   while (log.children.length > CHAT_LOG_MAX_LINES) {
+  //     log.removeChild(log.firstChild);
+  //   }
+
+  //   setTimeout(() => {
+  //     line.classList.add('fade');
+  //     setTimeout(() => line.remove(), CHAT_LOG_REMOVE_AFTER_MS);
+  //   }, CHAT_LOG_FADE_AFTER_MS);
+  // }
+
+  // Reconexão do listener. Antes, uma queda (rede, servidor reiniciado, ticket
+  // recusado) deixava a pessoa surda até relogar. Ticket é de uso único, então
+  // reconectar = pedir um novo ao servidor; o backoff evita martelar o servidor
+  // se o problema for persistente.
+  const RECONNECT_BASE_MS = 2000;
+  const RECONNECT_MAX_MS = 30000;
+  let _reconnectAttempts = 0;
+  let _reconnectTimer = null;
+
+  function scheduleReconnect() {
+    if (_reconnectTimer) return;
+    const delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * Math.pow(2, _reconnectAttempts));
+    _reconnectAttempts++;
+    _reconnectTimer = setTimeout(() => {
+      _reconnectTimer = null;
+      sendUiEvent('cef::voip:reconnect', {});
+    }, delay);
+  }
+
+  function connectVoip(actorId, ticket, host, port) {
+    state.actorId = actorId;
+    state.voiceFatal = false;
+    state.relayHeard = false;
+
+    // Um ticket novo substitui a conexão atual. Sem fechar a antiga, ela ficava
+    // pendurada e o `onclose` dela dispararia uma reconexão à toa.
+    const previous = state.ws;
+    if (previous) {
+      previous.onclose = null;
+      try { previous.close(); } catch { /* já fechada */ }
+    }
+
+    const wsUrl = `ws://${host || '127.0.0.1'}:${port || 7778}`;
+    const ws = new WebSocket(wsUrl);
+    state.ws = ws;
+
+    ws.onopen = () => {
+      ws.send(JSON.stringify({ type: 'auth', actorId, ticket }));
+    };
+
+    ws.onmessage = async (e) => {
+      const msg = JSON.parse(e.data);
+      await handleSignal(msg);
+    };
+
+    ws.onerror = () => {};
+
+    ws.onclose = () => {
+      if (state.ws !== ws) return;
+      state.ws = null;
+      scheduleReconnect();
+    };
+  }
+
+  async function handleSignal(msg) {
+    switch (msg.type) {
+      case 'auth_ok':
+        _reconnectAttempts = 0;
+        // O servidor pode ter criado a entrada do zero (reconexão depois de
+        // cair tudo): sem reenviar, a barra mostraria sussurro/grito e o
+        // servidor estaria em normal — a tecla N "não funcionaria".
+        sendSignal({ type: 'voice_mode', mode: state.voiceMode });
+        sendSignal({ type: 'ptt', talking: state.talking });
+        updateRangeBar();
+        break;
+
+      case 'auth_failed':
+        // Ticket velho/expirado: o `onclose` que vem em seguida pede outro.
+        state.voiceFatal = true;
+        if (state.ws) state.ws.close();
+        break;
+
+      case 'proximity_update':
+        for (const p of msg.peers) {
+          if (!state.peers.has(p.actorId)) {
+            // Uma chamada WebRTC que falha não pode interromper o resto: a
+            // remoção de quem saiu de alcance (logo abaixo) é o que silencia
+            // a voz de quem passou por uma porta. Sem o try, um erro aqui
+            // deixava a conexão antiga aberta no último volume.
+            try {
+              await initiateCall(p.actorId);
+            } catch (err) {
+              console.error('[voip] initiateCall falhou:', err);
+            }
+          }
+          const peer = state.peers.get(p.actorId);
+          if (peer && peer.gainNode) {
+            peer.gainNode.gain.setTargetAtTime(p.volume, state.audioCtx.currentTime, 0.1);
+          }
+          updatePeerHUD(p.actorId, p.volume, false);
+          if (Array.isArray(p.pos)) {
+            state.peerPositions.set(p.actorId, p.pos);
+            setPannerPosition(state.relayPeers.get(p.actorId), p.pos);
+          }
+          if (typeof p.dist === 'number') {
+            state.peerDistances.set(p.actorId, p.dist);
+            setChainDistance(state.relayPeers.get(p.actorId), p.dist);
+          }
+        }
+        for (const [id] of state.peers) {
+          if (!msg.peers.find(p => p.actorId === id)) {
+            removePeer(id);
+          }
+        }
+        for (const [id] of state.relayPeers) {
+          if (!msg.peers.find(p => p.actorId === id)) {
+            removeRelayPeer(id);
+            removePeerHUD(id);
+          }
+        }
+        break;
+
+      case 'offer':
+        await handleOffer(msg.fromActorId, msg.sdp);
+        break;
+
+      case 'answer':
+        if (state.peers.has(msg.fromActorId)) {
+          await state.peers.get(msg.fromActorId).pc.setRemoteDescription({ type: 'answer', sdp: msg.sdp });
+        }
+        break;
+
+      case 'ice':
+        if (state.peers.has(msg.fromActorId)) {
+          await state.peers.get(msg.fromActorId).pc.addIceCandidate(msg.candidate);
+        }
+        break;
+
+      case 'audio_frame':
+        playRelayFrame(msg.fromActorId, msg.volume, msg.data);
+        break;
+
+      case 'peer_left':
+        removePeer(msg.actorId);
+        break;
+    }
+  }
+
+  const RELAY_SAMPLE_RATE = 48000;
+  const RELAY_JITTER_S = 0.06;
+  const RELAY_MAX_QUEUE_S = 0.5;
+
+  function ensureAudioContext() {
+    if (!state.audioCtx) {
+      const Ctor = window.AudioContext || window.webkitAudioContext;
+      state.audioCtx = new Ctor({ sampleRate: RELAY_SAMPLE_RATE });
+    }
+    if (state.audioCtx.state === 'suspended') state.audioCtx.resume().catch(() => {});
+    return state.audioCtx;
+  }
+
+  // ── distância e volume ──────────────────────────────────────────────────
+  // Desde 09/10 o grito não tem efeito nenhum na voz (antes: saturação, eco e
+  // realce de agudos). O que faz uma voz soar LONGE é o ar: quanto mais longe,
+  // mais abafada (passa-baixa pela distância que o servidor manda em
+  // proximity_update) e mais baixa (volume, também do servidor). Vale pros três
+  // níveis; o grito só alcança mais longe.
+  const DIST_LOWPASS_MAX_HZ = 16000; // colado
+  const DIST_LOWPASS_MIN_HZ = 1800; // no limite do grito
+  const DIST_LOWPASS_FALLOFF = 1500; // unidades do Skyrim (~21 m) para cair ~63%
+  // Contra estouro: cada voz passa por um compressor que segura os picos de
+  // quem fala alto ou está com o microfone quente, e a saída inteira por um
+  // limitador, pra várias vozes juntas nunca passarem de 0 dBFS.
+  const VOICE_COMP = { threshold: -20, knee: 12, ratio: 4, attack: 0.003, release: 0.25 };
+  const MASTER_LIMIT = { threshold: -3, knee: 0, ratio: 20, attack: 0.001, release: 0.1 };
+  // Fade curto quando a fila recomeça depois de um silêncio: sem ele o quadro
+  // começa no meio da onda e estala.
+  const RELAY_FADE_SAMPLES = 240; // 5 ms
+
+  function compressor(ctx, cfg) {
+    const c = ctx.createDynamicsCompressor();
+    c.threshold.value = cfg.threshold;
+    c.knee.value = cfg.knee;
+    c.ratio.value = cfg.ratio;
+    c.attack.value = cfg.attack;
+    c.release.value = cfg.release;
+    return c;
+  }
+
+  // Saída comum de todas as vozes (limitador), criada uma vez por contexto.
+  function voiceOutput(ctx) {
+    if (!state.voiceOut || state.voiceOut.context !== ctx) {
+      state.voiceOut = compressor(ctx, MASTER_LIMIT);
+      state.voiceOut.connect(ctx.destination);
+    }
+    return state.voiceOut;
+  }
+
+  function lowpassHzFor(dist) {
+    const d = Math.max(0, Number(dist) || 0);
+    return DIST_LOWPASS_MIN_HZ + (DIST_LOWPASS_MAX_HZ - DIST_LOWPASS_MIN_HZ) * Math.exp(-d / DIST_LOWPASS_FALLOFF);
+  }
+
+  function setChainDistance(chain, dist) {
+    if (!chain || typeof dist !== 'number') return;
+    const ctx = ensureAudioContext();
+    chain.lowpass.frequency.setTargetAtTime(lowpassHzFor(dist), ctx.currentTime, 0.2);
+  }
+
+  // ── som espacial ────────────────────────────────────────────────────────
+  // Coordenadas do Skyrim (x leste, y norte, z cima) para as do Web Audio
+  // (x direita, y cima, -z frente). A distância quem aplica é o servidor
+  // (volume); o panner só dá a DIREÇÃO, por isso rolloffFactor 0.
+  function toAudioSpace(pos) {
+    return [pos[0], pos[2], -pos[1]];
+  }
+
+  function setAudioParam(param, value, ctx) {
+    if (param && typeof param.setTargetAtTime === 'function') {
+      param.setTargetAtTime(value, ctx.currentTime, 0.05);
+    }
+  }
+
+  function createPanner(ctx) {
+    const panner = ctx.createPanner();
+    panner.panningModel = 'HRTF';
+    panner.distanceModel = 'linear';
+    panner.rolloffFactor = 0;
+    panner.refDistance = 1;
+    panner.maxDistance = 100000;
+    return panner;
+  }
+
+  function setPannerPosition(chain, pos) {
+    if (!chain || !Array.isArray(pos) || pos.length < 3) return;
+    const ctx = ensureAudioContext();
+    const [x, y, z] = toAudioSpace(pos);
+    if (chain.panner.positionX) {
+      setAudioParam(chain.panner.positionX, x, ctx);
+      setAudioParam(chain.panner.positionY, y, ctx);
+      setAudioParam(chain.panner.positionZ, z, ctx);
+    } else {
+      chain.panner.setPosition(x, y, z);
+    }
+  }
+
+  // Posição e ângulo do PRÓPRIO jogador, empurrados pelo plugin do jogo a cada
+  // 100ms (VoiceSpatialService). Virar o personagem muda o lado da voz na
+  // hora, sem esperar o servidor. angleDeg: 0 = norte, 90 = leste.
+  function setListenerPose(x, y, z, angleDeg) {
+    const ctx = ensureAudioContext();
+    const listener = ctx.listener;
+    const [lx, ly, lz] = toAudioSpace([x, y, z]);
+    const rad = angleDeg * Math.PI / 180;
+    const [fx, fy, fz] = toAudioSpace([Math.sin(rad), Math.cos(rad), 0]);
+    if (listener.positionX) {
+      setAudioParam(listener.positionX, lx, ctx);
+      setAudioParam(listener.positionY, ly, ctx);
+      setAudioParam(listener.positionZ, lz, ctx);
+      setAudioParam(listener.forwardX, fx, ctx);
+      setAudioParam(listener.forwardY, fy, ctx);
+      setAudioParam(listener.forwardZ, fz, ctx);
+      setAudioParam(listener.upX, 0, ctx);
+      setAudioParam(listener.upY, 1, ctx);
+      setAudioParam(listener.upZ, 0, ctx);
+    } else {
+      listener.setPosition(lx, ly, lz);
+      listener.setOrientation(fx, fy, fz, 0, 1, 0);
+    }
+  }
+  window.setListenerPose = setListenerPose;
+
+  /**
+   * Cadeia por jogador que fala (a mesma nos três níveis):
+   *   fontes -> input -> compressor -> passa-baixa (distância) -> panner (direção)
+   *          -> gainNode (volume) -> limitador comum -> saída
+   */
+  function getRelayChain(actorId) {
+    let chain = state.relayPeers.get(actorId);
+    if (!chain) {
+      const ctx = ensureAudioContext();
+      const input = ctx.createGain();
+      const comp = compressor(ctx, VOICE_COMP);
+      const lowpass = ctx.createBiquadFilter();
+      lowpass.type = 'lowpass';
+      lowpass.Q.value = 0.5;
+      lowpass.frequency.value = DIST_LOWPASS_MAX_HZ;
+      const panner = createPanner(ctx);
+      const gainNode = ctx.createGain();
+      gainNode.gain.value = 0;
+
+      input.connect(comp).connect(lowpass).connect(panner).connect(gainNode).connect(voiceOutput(ctx));
+
+      chain = { input, comp, lowpass, panner, gainNode, nextPlayTime: 0, volume: null };
+      state.relayPeers.set(actorId, chain);
+      const pos = state.peerPositions.get(actorId);
+      if (pos) setPannerPosition(chain, pos);
+      const dist = state.peerDistances.get(actorId);
+      if (typeof dist === 'number') lowpass.frequency.value = lowpassHzFor(dist);
+    }
+    return chain;
+  }
+
+  function decodeRelayFrame(b64) {
+    const bin = atob(b64);
+    const samples = bin.length >> 1;
+    const pcm = new Float32Array(samples);
+    for (let i = 0; i < samples; i++) {
+      const lo = bin.charCodeAt(i * 2);
+      const hi = bin.charCodeAt(i * 2 + 1);
+      const signed = ((hi << 8) | lo) << 16 >> 16;
+      pcm[i] = signed / 32768;
+    }
+    return pcm;
+  }
+
+  function playRelayFrame(fromActorId, volume, b64) {
+    if (typeof b64 !== 'string' || !b64.length) return;
+
+    let pcm;
+    try {
+      pcm = decodeRelayFrame(b64);
+    } catch (err) {
+      console.error('[voip] audio_frame ilegível:', err);
+      return;
+    }
+    if (!pcm.length) return;
+
+    const ctx = ensureAudioContext();
+    const chain = getRelayChain(fromActorId);
+
+    const volumeMudou = volume !== chain.volume;
+    if (volumeMudou) {
+      chain.volume = volume;
+      chain.gainNode.gain.setTargetAtTime(volume, ctx.currentTime, 0.1);
+    }
+
+    const buffer = ctx.createBuffer(1, pcm.length, RELAY_SAMPLE_RATE);
+    buffer.getChannelData(0).set(pcm);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(chain.input);
+
+    const now = ctx.currentTime;
+    if (chain.nextPlayTime < now || chain.nextPlayTime > now + RELAY_MAX_QUEUE_S) {
+      chain.nextPlayTime = now + RELAY_JITTER_S;
+      const data = buffer.getChannelData(0);
+      const n = Math.min(RELAY_FADE_SAMPLES, data.length);
+      for (let i = 0; i < n; i++) data[i] *= i / n;
+    }
+    source.start(chain.nextPlayTime);
+    chain.nextPlayTime += buffer.duration;
+
+    if (volumeMudou) updatePeerHUD(fromActorId, volume, false);
+
+    if (!state.relayHeard) {
+      state.relayHeard = true;
+    }
+  }
+
+  function removeRelayPeer(actorId) {
+    const chain = state.relayPeers.get(actorId);
+    if (!chain) return;
+    for (const node of [chain.input, chain.comp, chain.lowpass, chain.panner, chain.gainNode]) {
+      try { node.disconnect(); } catch { /* contexto já fechado */ }
+    }
+    state.relayPeers.delete(actorId);
+    state.peerPositions.delete(actorId);
+    state.peerDistances.delete(actorId);
+  }
+
+  async function initiateCall(targetActorId) {
+    const pc = createPeerConnection(targetActorId);
+    const offer = await pc.createOffer();
+    await pc.setLocalDescription(offer);
+    sendSignal({ type: 'offer', targetActorId, sdp: offer.sdp });
+  }
+
+  async function handleOffer(fromActorId, sdp) {
+    const pc = createPeerConnection(fromActorId);
+    await pc.setRemoteDescription({ type: 'offer', sdp });
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    sendSignal({ type: 'answer', targetActorId: fromActorId, sdp: answer.sdp });
+  }
+
+  function createPeerConnection(remoteActorId) {
+    const pc = new RTCPeerConnection({
+      iceServers: [{ urls: 'stun:stun.l.google.com:19302' }]
+    });
+
+    if (state.localStream) {
+      state.localStream.getTracks().forEach(track => pc.addTrack(track, state.localStream));
+    }
+
+    pc.onicecandidate = (e) => {
+      if (e.candidate) {
+        sendSignal({ type: 'ice', targetActorId: remoteActorId, candidate: e.candidate });
+      }
+    };
+
+    pc.ontrack = (e) => {
+      if (!state.audioCtx) return;
+      const gainNode = state.audioCtx.createGain();
+      gainNode.gain.value = 0;
+      const source = state.audioCtx.createMediaStreamSource(new MediaStream([e.track]));
+      source.connect(gainNode);
+      gainNode.connect(state.audioCtx.destination);
+
+      if (state.peers.has(remoteActorId)) {
+        state.peers.get(remoteActorId).gainNode = gainNode;
+      }
+    };
+
+    pc.onconnectionstatechange = () => {
+      if (pc.connectionState === 'failed' || pc.connectionState === 'disconnected') {
+        removePeer(remoteActorId);
+      }
+    };
+
+    state.peers.set(remoteActorId, { pc, gainNode: null });
+    return pc;
+  }
+
+  function removePeer(actorId) {
+    const peer = state.peers.get(actorId);
+    if (peer) {
+      peer.pc.close();
+      state.peers.delete(actorId);
+    }
+    removeRelayPeer(actorId);
+    removePeerHUD(actorId);
+  }
+
+  function sendSignal(msg) {
+    if (state.ws && state.ws.readyState === WebSocket.OPEN) {
+      state.ws.send(JSON.stringify({ ...msg, fromActorId: state.actorId }));
+    }
+  }
+
+  // Aetherius (18/11): a lista "● Jogador" no canto inferior esquerdo mostrava cada jogador ao alcance
+  // da voz (e o volume dele), mesmo invisível ou escondido: entregava quem estava perto. Não é mais
+  // desenhada; o áudio continua igual (volume e posição vêm do gainNode/panner, não daqui).
+  function updatePeerHUD(actorId) {
+    removePeerHUD(actorId);
+  }
+
+  function removePeerHUD(actorId) {
+    const el = document.getElementById(`peer-${actorId}`);
+    if (el) el.remove();
+  }
+
+  function setStatus(type, text) {
+    const el = document.getElementById('voip-status');
+    if (type === 'ok') {
+      el.classList.add('visible');
+    } else {
+      el.classList.remove('visible');
+    }
+  }
+
+  function setSenderStatus(active) {
+    const el = document.getElementById('voip-status');
+    el.classList.toggle('visible', !!active);
+  }
+  window.setSenderStatus = setSenderStatus;
+
+  // Segurar-pra-falar (tecla V, via VoipToggleService). O helper transmite o
+  // tempo todo; é este sinal que faz o servidor repassar ou descartar a voz.
+  function setPushToTalk(talking) {
+    state.talking = !!talking;
+    sendSignal({ type: 'ptt', talking: state.talking });
+    setSenderStatus(state.talking);
+  }
+  window.setPushToTalk = setPushToTalk;
+
+  // Pop-up de acesso encerrado (AccessRevokedService). textContent, não
+  // innerHTML: o motivo vem do banco e é digitado pela staff.
+  function showAccessRevoked(reason, title) {
+    // Título opcional: a expulsão pela staff usa "Expulso pela staff".
+    document.getElementById('access-revoked-title').textContent = title || 'Acesso encerrado';
+    document.getElementById('access-revoked-reason').textContent = reason || 'Seu acesso ao servidor foi encerrado.';
+    document.getElementById('access-revoked').classList.add('visible');
+    // O jogador perdeu o acesso: para de transmitir a voz na hora.
+    if (state.talking) setPushToTalk(false);
+    const button = document.getElementById('access-revoked-confirm');
+    button.focus();
+  }
+  window.showAccessRevoked = showAccessRevoked;
+
+  // Pop-up de servidor fora do ar (ServerDownService).
+  //   lost       — acabou de cair
+  //   connecting — tentando reconectar (botões travados)
+  //   failed     — a tentativa falhou, servidor ainda fora
+  const SERVER_DOWN_TEXT = {
+    lost: 'A conexão com o servidor caiu. Você pode tentar reconectar ou fechar o jogo.',
+    connecting: 'Reconectando ao servidor...',
+    failed: 'O servidor ainda está indisponível. Tente novamente em instantes.'
+  };
+
+  function showServerDown(stateName) {
+    const text = SERVER_DOWN_TEXT[stateName] || SERVER_DOWN_TEXT.lost;
+    const connecting = stateName === 'connecting';
+    document.getElementById('server-down-message').textContent = text;
+    document.getElementById('server-down-reconnect').disabled = connecting;
+    document.getElementById('server-down-reconnect').textContent = connecting ? 'Reconectando...' : 'Reconectar';
+    document.getElementById('server-down').classList.add('visible');
+    // Sem servidor não há para quem falar: solta a tecla da voz.
+    if (state.talking) setPushToTalk(false);
+    if (!connecting) document.getElementById('server-down-reconnect').focus();
+  }
+  window.showServerDown = showServerDown;
+
+  function hideServerDown() {
+    document.getElementById('server-down').classList.remove('visible');
+  }
+  window.hideServerDown = hideServerDown;
+
+  function sendToGame(message) {
+    if (window.skyrimPlatform && typeof window.skyrimPlatform.sendMessage === 'function') {
+      window.skyrimPlatform.sendMessage(message);
+    }
+  }
+
+  document.getElementById('server-down-reconnect').addEventListener('click', () => {
+    showServerDown('connecting');
+    sendToGame('cef::serverDown:reconnect');
+  });
+
+  document.getElementById('server-down-close').addEventListener('click', () => {
+    document.getElementById('server-down-reconnect').disabled = true;
+    document.getElementById('server-down-close').disabled = true;
+    document.getElementById('server-down-close').textContent = 'Fechando...';
+    sendToGame('cef::serverDown:close');
+  });
+
+  document.getElementById('access-revoked-confirm').addEventListener('click', () => {
+    const button = document.getElementById('access-revoked-confirm');
+    button.disabled = true;
+    button.textContent = 'Fechando...';
+    if (window.skyrimPlatform && typeof window.skyrimPlatform.sendMessage === 'function') {
+      window.skyrimPlatform.sendMessage('cef::accessRevoked:confirm');
+    }
+  });
+
+  function toggleMute() {
+    state.muted = !state.muted;
+    if (state.localStream) {
+      state.localStream.getAudioTracks().forEach(t => t.enabled = !state.muted);
+    }
+    sendSignal({ type: 'mute', muted: state.muted });
+    mp.trigger('cef::voip:mute_changed', { muted: state.muted });
+  }
+
+  function setVoiceMode(mode) {
+    state.voiceMode = mode;
+    sendSignal({ type: 'voice_mode', mode });
+  }
+
+  let _lastModalSentAt = 0;
+  window.handleServerModal = (payload) => {
+    const message = normalizePayload(payload);
+    if (message && message.sentAt && message.sentAt === _lastModalSentAt) {
+      return;
+    }
+    if (message && message.sentAt) {
+      _lastModalSentAt = message.sentAt;
+    }
+
+    // if (message.type === 'governance:toast' || message.type === 'toast') {
+    //   showInteractionToast(message.data && message.data.message ? message.data.message : 'Atualizado.');
+    // }
+  };
+
+  let _lastVoipTicketSentAt = 0;
+  window.handleVoipTicket = (payload) => {
+    const msg = normalizePayload(payload);
+
+    if (msg && msg.sentAt && msg.sentAt === _lastVoipTicketSentAt) {
+      return;
+    }
+    if (msg && msg.sentAt) {
+      _lastVoipTicketSentAt = msg.sentAt;
+    }
+
+    if (!msg || !msg.actorId || !msg.ticket) return;
+
+    // Não descarta mais ticket "velho" comparando com o relógio local: isso
+    // compara o relógio deste PC com o do servidor, e com mais de 30s de
+    // diferença TODO ticket era ignorado em silêncio — a pessoa nunca ouvia
+    // ninguém. Ticket vencido de verdade o servidor recusa (auth_failed), e
+    // aí a reconexão pede outro.
+    connectVoip(msg.actorId, msg.ticket, msg.host, msg.port);
+  };
+
+  if (mp && mp.events) {
+    mp.events.add('voip:mute', () => toggleMute());
+    mp.events.add('voip:setMode', (data) => {
+      const d = typeof data === 'string' ? JSON.parse(data) : data;
+      setVoiceMode(d.mode);
+    });
+  }
+
+  const VOICE_RANGE_LEVELS = ['whisper', 'normal', 'shout'];
+ 
+  function updateRangeBar() {
+    const idx = VOICE_RANGE_LEVELS.indexOf(state.voiceMode);
+    const level = idx === -1 ? 1 : idx;
+    const segments = document.querySelectorAll('#voip-range-bar .range-segment');
+    segments.forEach((seg, i) => {
+      seg.classList.toggle('active', i <= level);
+    });
+  }
+ 
+  function cycleVoiceRange() {
+    const currentIdx = VOICE_RANGE_LEVELS.indexOf(state.voiceMode);
+    const nextIdx = (currentIdx === -1 ? 1 : currentIdx + 1) % VOICE_RANGE_LEVELS.length;
+    setVoiceMode(VOICE_RANGE_LEVELS[nextIdx]);
+    updateRangeBar();
+  }
+  window.cycleVoiceRange = cycleVoiceRange;
+
+  // const chatInputEl = document.getElementById('chat-input');
+  // if (chatInputEl) {
+  //   chatInputEl.addEventListener('keydown', (event) => {
+  //     event.stopPropagation();
+  //     if (event.key === 'Enter') {
+  //       const text = chatInputEl.value.trim();
+  //       chatInputEl.value = '';
+  //       if (text) {
+  //         sendChatCommand(text);
+  //       }
+  //     } else if (event.key === 'Escape') {
+  //       chatInputEl.value = '';
+  //       chatInputEl.blur();
+  //     }
+  //   });
+  // }
+</script>
+
+<!-- === SOBREVIVÊNCIA: fome, sede e frio (fase 5; linha de selos desde 20/11) ===
+     O servidor (survival-hud.js) manda o estado pela property `survivalHud`;
+     o updateOwner chama window.setSurvivalHud. Chegam as três necessidades,
+     sempre, sem os pontos. Canto inferior direito, em LINHA: fome, sede, frio.
+     Cada selo é um círculo com o ícone no centro e um anel na cor da
+     necessidade que mostra quanto resta (`level`: 1 = cheio, sem
+     fome/sede/frio; 0 = vazio), esvaziando a partir do topo. Marcas em
+     25/50/75%. Estágio do servidor (1 a 4):
+       1 = saciado: selo esmaecido;
+       2 = cor da necessidade;
+       3 = losango do topo aceso;
+       4 = crítico: selo vermelho, anel e losango piscam em 2 tempos.
+     Molhado (`wet`, só no frio) mostra uma gota. Ícones em traço branco com um
+     acento colorido (estilo de referencia/icones estilizados.png).
+     CEF: nada de animação contínua (só step-end), ver nota de 09/10. -->
+<style>
+  #survival-hud {
+    --sv-d: clamp(40px, 2.9vw, 72px);
+    --sv-gap: calc(var(--sv-d) * 0.25);
+    position: fixed;
+    right: 2vw;
+    bottom: 3vh;
+    display: flex;
+    align-items: center;
+    gap: var(--sv-gap);
+    pointer-events: none;
+    z-index: 100;
+    animation: sv-in 0.35s ease-out;
+  }
+  #survival-hud:empty { display: none; }
+  .sv-need {
+    --sv-c: #c9b88a;
+    --sv-a: #c9b88a;
+    position: relative;
+    width: var(--sv-d);
+    height: var(--sv-d);
+    color: #f3f1ec;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,0.75));
+  }
+  .sv-need + .sv-need::before {
+    content: ''; position: absolute; right: 100%; top: 50%;
+    width: var(--sv-gap); height: 1px; background: rgba(255,255,255,0.19);
+  }
+  .sv-need[data-need="toxicity"] { --sv-c: #6fd957; --sv-a: #6fd957; order: 0; }
+  .sv-need[data-need="toxicity"][data-stage="3"] { --sv-c: #e0b241; --sv-a: #e0b241; }
+  .sv-need[data-need="hunger"] { --sv-c: #d9a441; --sv-a: #d9a441; order: 1; }
+  .sv-need[data-need="thirst"] { --sv-c: #5fb0dd; --sv-a: #5fb0dd; order: 2; }
+  .sv-need[data-need="cold"]   { --sv-c: #8fd3ea; --sv-a: #8fd3ea; order: 3; }
+  .sv-need > svg { width: 100%; height: 100%; display: block; overflow: visible; }
+  .sv-frame { fill: rgba(6,9,11,0.87); stroke: rgba(195,201,204,0.55); stroke-width: 3; }
+  .sv-inner { fill: none; stroke: rgba(195,201,204,0.25); stroke-width: 2; }
+  .sv-arc { fill: none; stroke-width: 9; transition: stroke-dasharray 0.6s ease; }
+  .sv-arc.track { stroke: rgba(255,255,255,0.09); }
+  .sv-arc.fill { stroke: var(--sv-c); }
+  .sv-tick { stroke: #06090b; stroke-width: 3.5; }
+  .sv-spark {
+    position: absolute; width: 5px; height: 5px; left: calc(50% - 2.5px); top: -2px;
+    background: #c3c9cc; transform: rotate(45deg);
+  }
+  .sv-need[data-stage="1"] { opacity: 0.55; }
+  .sv-need[data-stage="3"] .sv-spark { background: var(--sv-c); box-shadow: 0 0 6px var(--sv-c); }
+  .sv-need[data-stage="4"] { --sv-c: #d0574a; --sv-a: #d0574a; }
+  .sv-need[data-stage="4"] .sv-spark { background: #d0574a; box-shadow: 0 0 8px #d0574a; }
+  .sv-need[data-need="toxicity"][data-stage="4"] { --sv-c: #d0574a; --sv-a: #d0574a; }
+  .sv-need[data-need="toxicity"][data-stage="4"] .sv-frame { stroke: rgba(208,87,74,0.88); animation: sv-dim 1.2s step-end infinite; }
+  /* Aetherius: crítico pisca em 2 tempos (step-end), nunca suave: animação
+     contínua faz a página redesenhar 60x/s e o CEF trava o jogo (09/10). */
+  .sv-need[data-stage="4"] .sv-arc.fill,
+  .sv-need[data-stage="4"] .sv-spark { animation: sv-dim 1.2s step-end infinite; }
+  .sv-badge {
+    position: absolute;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: calc(var(--sv-d) * 0.34);
+    height: calc(var(--sv-d) * 0.34);
+    border-radius: 50%;
+    background: #0b0e0d;
+    border: 1px solid #2c312f;
+  }
+  .sv-wet { right: calc(var(--sv-d) * -0.12); top: calc(var(--sv-d) * 0.02); }
+  .sv-wet svg { width: 70%; height: 70%; }
+  .sv-need[data-wet] .sv-wet { display: flex; }
+
+  #survival-toasts {
+    position: fixed;
+    top: 96px;
+    left: 50%;
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    pointer-events: none;
+    z-index: 110;
+  }
+  .sv-toast {
+    max-width: min(520px, calc(100vw - 48px));
+    padding: 8px 18px;
+    border-radius: 6px;
+    border: 1px solid rgba(224,176,74,0.55);
+    background: rgba(10,10,13,0.82);
+    color: #f5f1e8;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: center;
+    text-shadow: 0 1px 2px rgba(0,0,0,0.8);
+    animation: sv-in 0.35s ease-out;
+    transition: opacity 0.8s ease;
+  }
+  .sv-toast.better { border-color: rgba(127,176,105,0.6); }
+  .sv-toast.fade { opacity: 0; }
+  @keyframes sv-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+  @keyframes sv-dim { 0% { opacity: 1; } 50% { opacity: 0.3; } }
+</style>
+<style>
+  /* Aetherius (06/11): o client avisa quando o navegador deveria estar escondido (menus, carregamento,
+     UI CORE aberta); setVisible não escondia esta view do CEF. */
+  /* Aetherius (Alquimia): Overlay visual de Toxicidade (estagios 1..5, animacoes step-end CEF-safe) */
+  #toxicity-fx-overlay { position: fixed; inset: 0; pointer-events: none; z-index: 95; opacity: 0; transition: opacity 0.45s ease; }
+  #toxicity-fx-overlay .tox-vignette, #toxicity-fx-overlay .tox-veins, #toxicity-fx-overlay .tox-flash { position: absolute; inset: 0; pointer-events: none; }
+  #toxicity-fx-overlay .tox-veins { opacity: 0; }
+  #toxicity-fx-overlay .tox-flash { opacity: 0; background: radial-gradient(circle at center, rgba(120,255,220,0.08) 0%, rgba(72,224,188,0.28) 70%, rgba(36,184,154,0.42) 100%); transition: opacity 0.35s ease; }
+  #toxicity-fx-overlay.purify-flash { opacity: 1; }
+  #toxicity-fx-overlay.purify-flash .tox-flash { opacity: 1; }
+  #toxicity-fx-overlay[data-stage="2"] { opacity: 1; }
+  #toxicity-fx-overlay[data-stage="2"] .tox-vignette { background: radial-gradient(ellipse at center, transparent 62%, rgba(92,126,46,0.20) 100%); }
+  #toxicity-fx-overlay[data-stage="3"] { opacity: 1; }
+  #toxicity-fx-overlay[data-stage="3"] .tox-vignette { background: radial-gradient(ellipse at center, transparent 50%, rgba(44,78,34,0.42) 86%, rgba(16,32,14,0.58) 100%); }
+  #toxicity-fx-overlay[data-stage="3"] .tox-veins { opacity: 0.24; background: radial-gradient(circle at 0% 0%, rgba(92,168,62,0.55) 0%, transparent 28%), radial-gradient(circle at 100% 0%, rgba(92,168,62,0.55) 0%, transparent 28%), radial-gradient(circle at 0% 100%, rgba(92,168,62,0.55) 0%, transparent 28%), radial-gradient(circle at 100% 100%, rgba(92,168,62,0.55) 0%, transparent 28%); }
+  #toxicity-fx-overlay[data-stage="4"] { opacity: 1; }
+  #toxicity-fx-overlay[data-stage="4"] .tox-vignette { background: radial-gradient(ellipse at center, transparent 42%, rgba(84,96,24,0.52) 78%, rgba(44,34,10,0.74) 100%); }
+  #toxicity-fx-overlay[data-stage="4"] .tox-veins { opacity: 0.45; background: radial-gradient(circle at 0% 0%, rgba(224,178,65,0.62) 0%, transparent 34%), radial-gradient(circle at 100% 0%, rgba(224,178,65,0.62) 0%, transparent 34%), radial-gradient(circle at 0% 100%, rgba(110,164,46,0.62) 0%, transparent 34%), radial-gradient(circle at 100% 100%, rgba(110,164,46,0.62) 0%, transparent 34%); animation: tox-pulse-4 1.7s step-end infinite; }
+  #toxicity-fx-overlay[data-stage="5"] { opacity: 1; }
+  #toxicity-fx-overlay[data-stage="5"] .tox-vignette { background: radial-gradient(ellipse at center, transparent 28%, rgba(72,14,16,0.68) 70%, rgba(22,4,6,0.90) 100%); }
+  #toxicity-fx-overlay[data-stage="5"] .tox-veins { opacity: 0.70; background: radial-gradient(circle at 0% 0%, rgba(208,64,54,0.78) 0%, transparent 40%), radial-gradient(circle at 100% 0%, rgba(208,64,54,0.78) 0%, transparent 40%), radial-gradient(circle at 0% 100%, rgba(208,64,54,0.78) 0%, transparent 40%), radial-gradient(circle at 100% 100%, rgba(208,64,54,0.78) 0%, transparent 40%); animation: tox-pulse-5 0.95s step-end infinite; }
+  #toxicity-fx-overlay.surge-pulse .tox-vignette { filter: brightness(1.35); }
+  @keyframes tox-pulse-4 { 0% { opacity: 0.48; } 50% { opacity: 0.24; } }
+  @keyframes tox-pulse-5 { 0% { opacity: 0.78; } 50% { opacity: 0.36; } }
+  html.aetherius-browser-hidden #toxicity-fx-overlay, html.aetherius-view-loading #toxicity-fx-overlay, html.aetherius-view-chargen #toxicity-fx-overlay { display: none !important; }
+  html.aetherius-browser-hidden #survival-hud, html.aetherius-browser-hidden #survival-toasts { display: none !important; }
+  /* Aetherius (02/12): na Northstar a tela de carregamento (view `loading`) e a criação de personagem
+     deixam o navegador visível; a classe vem do aetherius-host.js e não depende do aviso de menu. */
+  html.aetherius-view-loading #survival-hud, html.aetherius-view-loading #survival-toasts,
+  html.aetherius-view-chargen #survival-hud, html.aetherius-view-chargen #survival-toasts { display: none !important; }
+</style>
+<script>
+  window.__aetheriusBrowserHidden = function (hidden) { document.documentElement.classList.toggle('aetherius-browser-hidden', !!hidden); };
+</script>
+<div id="toxicity-fx-overlay" data-stage="1" aria-hidden="true"><div class="tox-vignette"></div><div class="tox-veins"></div><div class="tox-flash"></div></div>
+<div id="survival-hud" aria-live="polite"></div>
+<div id="survival-toasts" role="status"></div>
+<script>
+(function () {
+  'use strict';
+  const NS = 'http://www.w3.org/2000/svg';
+  // Ícones 64x64. [largura do traço, d] em branco (currentColor); 'a' = acento
+  // na cor da necessidade (--sv-a); 'af' = acento preenchido.
+  const ICONS = {
+    toxicity: [
+      [3.2, 'M25.5 22.5C16.2 26.2 12 34.4 13.4 43c1.4 8.2 8.7 13.8 18.6 13.8s17.2-5.6 18.6-13.8c1.4-8.6-2.8-16.8-12.1-20.5'],
+      [3.2, 'M25.5 22.5V14.5M38.5 22.5V14.5'],
+      [2.1, 'M22.5 14.5h19M25.5 18.5h13'],
+      [1.2, 'M18.6 39.2c-.4 5.2 2.4 10 6.8 12.1M44.6 33.8c1.2 2.1 1.7 4.4 1.5 6.8'],
+      ['a', 2.2, 'M16.8 41.5q7.6-3.4 15.2 0t15.2 0'],
+      ['a', 1.9, 'M26 10.5c-1.5-1.8-1.5-3.8 0-5.6M38 10.5c1.5-1.8 1.5-3.8 0-5.6'],
+      ['af', 0, 'M25.6 47.4a2.2 2.2 0 1 0 4.4 0a2.2 2.2 0 1 0-4.4 0M35.2 45.6a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0-3.2 0M30.4 33.8a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M30.3 8.4a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0']
+    ],
+    hunger: [
+      [3.2, 'M41.5 22.5c-6.8-6-18.6-4.7-24.6 2.9C10.4 33.6 12 46.8 20.3 51.3c7.3 4 17.3.4 21.9-6.6 2.4-3.6 3.3-7.6 2.7-11.4'],
+      [2.1, 'M20.6 45.7c-3.8-3.7-3.9-10.6.2-15.3M25 49.4c-1.2-.3-2.4-.8-3.4-1.5'],
+      [1.2, 'M26.5 33.5c1.4-1.8 3.5-2.9 5.7-3.1M29 40.5c1-.9 2.3-1.4 3.6-1.5M22.8 38.1l1.7-.6'],
+      [3.2, 'M41.8 22.8l8.4-8.2M44.6 33.5l9.5-6.4'],
+      [2.1, 'M50.2 14.6c-1.7-2.7.5-5.9 3.5-5.2 1.8.4 2.7 2.4 2 4 2.4-.6 4.6 1.6 3.9 4-.7 2.6-4 3.4-5.9 1.4M54.1 27.1c.6 3.2 4.5 4.2 6.3 1.6 1-1.5.7-3.6-.8-4.6 1.8-1.7 1-4.8-1.4-5.4-1.7-.4-3.4.6-3.9 2.2'],
+      ['a', 2, 'M17 19c-2-2.2-2-4.6 0-6.8s2-4.6 0-6.8M24 16.5c-1.6-1.8-1.6-3.7 0-5.5s1.6-3.7 0-5.5M10.5 23c-1.4-1.6-1.4-3.2 0-4.8s1.4-3.2 0-4.8']
+    ],
+    thirst: [
+      [3.2, 'M24 14.5c-9.5 5.8-15.2 16.2-13.3 27 1.6 9.2 9.3 15.4 18.6 15.4 10.8 0 19.2-8 19.6-18.3.3-8.4-4.4-16.6-12.2-21.6'],
+      [2.1, 'M24 14.5l-1.6-5.3c-.4-1.4.6-2.7 2-2.7h10.4c1.4 0 2.4 1.4 1.9 2.8L36.7 17M24.6 13.6c3.9 1.7 8.4 1.8 12.3.4'],
+      [1.2, 'M22.6 9.8c-5.8-.6-10.4 2.8-11.5 8M17.4 34.6c-.5 5.4 2 10.6 6.4 13.3M41.4 30.5c1.6 2.4 2.4 5.2 2.3 8M29.5 21.5l.4 2M33.6 21.3l-.3 2M20.2 25.3l1.4 1.4'],
+      [1.2, 'M14.2 46.5c4.6 2.6 10.4 3.7 16.2 3'],
+      ['a', 2.2, 'M52.2 20.2c3.2 4.4 5 7.4 5 9.8a5 5 0 0 1-10 0c0-2.4 1.8-5.4 5-9.8Z'],
+      ['a', 1.2, 'M50.2 30.5c.3 1 .9 1.6 1.9 1.8M46.4 12.6c1.3.9 2.4 2.2 3 3.6']
+    ],
+    cold: [
+      [3.2, 'M32 6v52M9.5 19l45 26M9.5 45l45-26'],
+      [2.1, 'M26 10.5l6 5.5 6-5.5M26 53.5l6-5.5 6 5.5M9.6 26.3l7.8-2.4-1.8-8M54.4 37.7l-7.8 2.4 1.8 8M15.6 48l1.8-8-7.8-2.4M48.4 16l-1.8 8 7.8 2.4'],
+      [1.2, 'M28.5 19.5l3.5 3 3.5-3M28.5 44.5l3.5-3 3.5 3M20 27.5l4.6 1-1.4 4.4M44 36.5l-4.6-1 1.4-4.4M23.2 31.1l1.4 4.4-4.6 1M40.8 32.9l-1.4-4.4 4.6-1'],
+      ['a', 2, 'M32 25.5l5.6 3.25v6.5L32 38.5l-5.6-3.25v-6.5Z'],
+      ['af', 0, 'M30.3 5.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M30.3 58.5a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M7.3 18.7a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M53.3 45.3a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M7.3 45.3a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0M53.3 18.7a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0-3.4 0']
+    ]
+  };
+  const DROP = 'M12 3c3.5 4.5 6 7.6 6 10.5a6 6 0 0 1-12 0C6 10.6 8.5 7.5 12 3z';
+  const TOAST_MS = 6000;
+  // O relógio do client pode diferir um pouco do servidor.
+  const CLOCK_SLACK_MS = 15000;
+  const STAGES = 4;
+  const R = 74;
+  const hudEl = document.getElementById('survival-hud');
+  const toastsEl = document.getElementById('survival-toasts');
+  const rows = new Map();
+  const seenToasts = [];
+
+  function svgEl(tag, attrs) {
+    const el = document.createElementNS(NS, tag);
+    for (const k in attrs) el.setAttribute(k, attrs[k]);
+    return el;
+  }
+
+  function icon(need) {
+    const svg = svgEl('svg', { x: 48, y: 48, width: 104, height: 104, viewBox: '0 0 64 64', overflow: 'visible' });
+    for (const p of ICONS[need]) {
+      const accent = p[0] === 'a' || p[0] === 'af';
+      const width = accent ? p[1] : p[0];
+      const d = accent ? p[2] : p[1];
+      const el = svgEl('path', { d, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+      if (p[0] === 'af') el.setAttribute('style', 'fill:var(--sv-a);stroke:none');
+      else if (accent) el.setAttribute('style', 'fill:none;stroke:var(--sv-a);stroke-width:' + width);
+      else el.setAttribute('style', 'fill:none;stroke:currentColor;stroke-width:' + width);
+      svg.appendChild(el);
+    }
+    return svg;
+  }
+
+  // Anel começando no topo, sentido horário (pathLength 100 = volta inteira).
+  function arc(cls, dash) {
+    return svgEl('circle', {
+      class: 'sv-arc ' + cls, cx: 100, cy: 100, r: R, pathLength: 100,
+      transform: 'rotate(-90 100 100)', 'stroke-dasharray': dash
+    });
+  }
+
+  function makeRow(need) {
+    const el = document.createElement('div');
+    el.className = 'sv-need';
+    el.dataset.need = need;
+    const svg = svgEl('svg', { viewBox: '0 0 200 200', 'aria-hidden': 'true' });
+    svg.appendChild(svgEl('circle', { class: 'sv-frame', cx: 100, cy: 100, r: 90 }));
+    svg.appendChild(svgEl('circle', { class: 'sv-inner', cx: 100, cy: 100, r: 60 }));
+    svg.appendChild(arc('track', '100 0'));
+    const fill = arc('fill', '0 100');
+    svg.appendChild(fill);
+    for (const p of [25, 50, 75]) {
+      const a = p / 100 * 2 * Math.PI - Math.PI / 2;
+      svg.appendChild(svgEl('line', {
+        class: 'sv-tick',
+        x1: 100 + (R - 8) * Math.cos(a), y1: 100 + (R - 8) * Math.sin(a),
+        x2: 100 + (R + 8) * Math.cos(a), y2: 100 + (R + 8) * Math.sin(a)
+      }));
+    }
+    svg.appendChild(icon(need));
+    const spark = document.createElement('span');
+    spark.className = 'sv-spark';
+    const wet = document.createElement('span');
+    wet.className = 'sv-badge sv-wet';
+    const drop = svgEl('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' });
+    drop.appendChild(svgEl('path', { d: DROP, fill: '#2aa6ea', stroke: '#9fdcff', 'stroke-width': '1' }));
+    wet.appendChild(drop);
+    el.append(svg, spark, wet);
+    return { el, fill };
+  }
+
+  // Quanto resta, de 0 a 1. Servidor antigo (até a v0.10) não manda `level`,
+  // só `fill` = gravidade (0 = tudo bem): usa o inverso.
+  function levelOf(n) {
+    const v = typeof n.level === 'number' ? n.level : 1 - (Number(n.fill) || 0);
+    return Math.min(1, Math.max(0, v));
+  }
+
+  function renderNeeds(needs) {
+    const wanted = new Map();
+    for (const n of needs) {
+      if (n && n.need !== 'toxicity' && ICONS[n.need]) wanted.set(n.need, n);
+    }
+    for (const [need, row] of rows) {
+      if (need === 'toxicity') continue;
+      if (!wanted.has(need)) {
+        row.el.remove();
+        rows.delete(need);
+      }
+    }
+    if (!wanted.size && !rows.has('toxicity')) {
+      hudEl.textContent = '';
+      return;
+    }
+    for (const [need, n] of wanted) {
+      let row = rows.get(need);
+      if (!row) {
+        row = makeRow(need);
+        rows.set(need, row);
+        hudEl.appendChild(row.el);
+      }
+      const stage = Math.min(STAGES, Math.max(1, n.stage | 0));
+      if (row.el.dataset.stage !== String(stage)) row.el.dataset.stage = String(stage);
+      row.el.setAttribute('aria-label', String(n.label || '') + ': ' + String(n.stageName || ''));
+      const len = levelOf(n) * 100;
+      row.fill.setAttribute('stroke-dasharray', len.toFixed(2) + ' ' + (100 - len).toFixed(2));
+      if (typeof n.wet === 'number' && n.wet > 0) {
+        row.el.dataset.wet = String(n.wet);
+        row.el.querySelector('.sv-wet').style.opacity = String(0.45 + 0.55 * Math.min(1, n.wet));
+      } else {
+        delete row.el.dataset.wet;
+      }
+    }
+  }
+
+  function showToast(t) {
+    if (!t || typeof t.id !== 'string' || seenToasts.includes(t.id)) return;
+    seenToasts.push(t.id);
+    if (seenToasts.length > 50) seenToasts.shift();
+    // Aviso que ficou na ficha do ator, de uma sessão anterior.
+    if (typeof t.expiresAt === 'number' && Date.now() > t.expiresAt + CLOCK_SLACK_MS) return;
+    const el = document.createElement('div');
+    el.className = 'sv-toast' + (t.worse ? '' : ' better');
+    el.textContent = String(t.text || '');
+    toastsEl.appendChild(el);
+    while (toastsEl.children.length > 3) toastsEl.firstChild.remove();
+    setTimeout(() => el.classList.add('fade'), TOAST_MS);
+    setTimeout(() => el.remove(), TOAST_MS + 900);
+  }
+
+  window.setSurvivalHud = function (payload) {
+    let data = payload;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch { return; }
+    }
+    if (!data || data.v !== 1) return;
+    renderNeeds(Array.isArray(data.needs) ? data.needs : []);
+    for (const t of Array.isArray(data.toasts) ? data.toasts : []) showToast(t);
+  };
+
+  // === TOXICIDADE: selo circular + overlay de tela + audio Web Audio API ===
+  const toxOverlay = document.getElementById('toxicity-fx-overlay');
+  let toxPrevStage = 1;
+  let toxAudioCtx = null;
+  let toxHeartbeatTimer = null;
+  let toxHeartbeatInterval = 0;
+  let toxTinnitusOsc = null;
+
+  function ensureToxAudio() {
+    if (toxAudioCtx) {
+      if (toxAudioCtx.state === 'suspended') toxAudioCtx.resume().catch(() => {});
+      return toxAudioCtx;
+    }
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if (!Ctx) return null;
+    try { toxAudioCtx = new Ctx(); return toxAudioCtx; } catch { return null; }
+  }
+
+  function isHudHidden() {
+    const cl = document.documentElement.classList;
+    return cl.contains('aetherius-browser-hidden') || cl.contains('aetherius-view-loading') || cl.contains('aetherius-view-chargen');
+  }
+
+  function playBeat(freq, vol, dur) {
+    if (isHudHidden()) return;
+    const ctx = ensureToxAudio();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(24, freq * 0.55), t + dur);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start(t); osc.stop(t + dur + 0.02);
+    } catch {}
+  }
+
+  function playDoubleHeartbeat(intensity) {
+    playBeat(66, 0.06 * intensity, 0.16);
+    setTimeout(() => playBeat(54, 0.045 * intensity, 0.19), 190);
+  }
+
+  function playPurifyChime() {
+    if (isHudHidden()) return;
+    const ctx = ensureToxAudio();
+    if (!ctx) return;
+    try {
+      const t = ctx.currentTime;
+      [523.25, 659.25].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t + idx * 0.09);
+        g.gain.setValueAtTime(0.0001, t + idx * 0.09);
+        g.gain.linearRampToValueAtTime(0.04, t + idx * 0.09 + 0.04);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + idx * 0.09 + 0.55);
+        osc.connect(g); g.connect(ctx.destination);
+        osc.start(t + idx * 0.09); osc.stop(t + idx * 0.09 + 0.6);
+      });
+    } catch {}
+  }
+
+  function setTinnitus(active) {
+    if (!active || isHudHidden()) {
+      if (toxTinnitusOsc) {
+        try { toxTinnitusOsc.stop(); } catch {}
+        toxTinnitusOsc = null;
+      }
+      return;
+    }
+    if (toxTinnitusOsc) return;
+    const ctx = ensureToxAudio();
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = 4200;
+      g.gain.value = 0.012;
+      osc.connect(g); g.connect(ctx.destination);
+      osc.start();
+      toxTinnitusOsc = osc;
+    } catch {}
+  }
+
+  function updateToxSensory(stage, val) {
+    if (toxOverlay) {
+      if (val === 0 && toxPrevStage >= 3) {
+        toxOverlay.dataset.stage = '1';
+        toxOverlay.classList.add('purify-flash');
+        playPurifyChime();
+        setTimeout(() => toxOverlay.classList.remove('purify-flash'), 700);
+      } else {
+        toxOverlay.dataset.stage = String(stage);
+        if (stage > toxPrevStage && stage >= 2) {
+          toxOverlay.classList.add('surge-pulse');
+          setTimeout(() => toxOverlay.classList.remove('surge-pulse'), 450);
+          if (stage === 2) playBeat(58, 0.06, 0.22);
+        }
+      }
+    }
+    const desiredMs = stage >= 5 ? 950 : (stage === 4 ? 1700 : (stage === 3 ? 3200 : 0));
+    const intensity = stage >= 5 ? 1.5 : (stage === 4 ? 1.0 : 0.65);
+    if (desiredMs !== toxHeartbeatInterval) {
+      if (toxHeartbeatTimer) { clearInterval(toxHeartbeatTimer); toxHeartbeatTimer = null; }
+      toxHeartbeatInterval = desiredMs;
+      if (desiredMs > 0) {
+        playDoubleHeartbeat(intensity);
+        toxHeartbeatTimer = setInterval(() => playDoubleHeartbeat(intensity), desiredMs);
+      }
+    }
+    setTinnitus(stage >= 5 && val >= 95);
+    toxPrevStage = stage;
+  }
+
+  window.setAlchemyToxicityHud = function (payload) {
+    let data = payload;
+    if (typeof data === 'string') {
+      try { data = JSON.parse(data); } catch { return; }
+    }
+    if (!data || data.v !== 1) return;
+    const max = Number(data.max) > 0 ? Number(data.max) : 100;
+    const val = Math.max(0, Math.min(max, Number(data.value) || 0));
+    const pct = (val / max) * 100;
+    const tolerance = Math.max(0, Math.min(100, 100 - pct));
+    const srvStage = Math.max(1, Math.min(5, Number(data.stage) || 1));
+    let row = rows.get('toxicity');
+    if (!row) {
+      row = makeRow('toxicity');
+      rows.set('toxicity', row);
+      hudEl.prepend(row.el);
+    } else if (hudEl.firstElementChild !== row.el) {
+      hudEl.prepend(row.el);
+    }
+    const visualStage = (pct >= 90 || srvStage >= 5) ? 4 : (pct >= 66 || srvStage >= 4) ? 3 : (val > 0 ? 2 : 1);
+    if (row.el.dataset.stage !== String(visualStage)) row.el.dataset.stage = String(visualStage);
+    row.el.setAttribute('aria-label', 'Tolerância à toxicidade: ' + Math.round(tolerance) + '%');
+    row.fill.setAttribute('stroke-dasharray', tolerance.toFixed(2) + ' ' + (100 - tolerance).toFixed(2));
+    updateToxSensory(srvStage, val);
+  };
+})();
+</script>
+<style>
+/* Reserva de Sangue: ornamento leve, traço claro e carmesim como os ícones do Sobrenatural. */
+#blood-reserve-hud { position:fixed; right:32px; bottom:34px; display:none; width:74px; height:220px; pointer-events:none; filter:drop-shadow(0 2px 3px #000); }
+#blood-reserve-hud .blood-vessel { position:absolute; left:27px; top:30px; width:20px; height:145px; overflow:hidden; background:rgba(13,5,8,.89); clip-path:polygon(18% 0,82% 0,100% 9%,100% 91%,50% 100%,0 91%,0 9%); }
+#blood-reserve-hud .blood-fill { position:absolute; left:0; right:0; bottom:0; height:0; overflow:hidden; transition:height .25s ease; background-color:#8d1326; background-image:repeating-linear-gradient(128deg,transparent 0 6px,rgba(244,151,151,.14) 7px,transparent 8px 13px),repeating-linear-gradient(62deg,rgba(22,0,6,.28) 0 2px,transparent 3px 10px),radial-gradient(ellipse at 30% 25%,#d44450 0,transparent 50%); box-shadow:inset 2px 0 5px #280008,inset -2px 0 4px #34000a; }
+#blood-reserve-hud .blood-fill:before { content:""; position:absolute; left:2px; right:2px; top:2px; height:3px; border-top:1px solid rgba(255,182,180,.65); border-radius:50%; }
+#blood-reserve-hud .blood-ornament { position:absolute; inset:0; width:74px; height:220px; overflow:visible; }
+#blood-reserve-hud .blood-frame { stroke:#e2dcd7; stroke-width:1.15; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+#blood-reserve-hud .blood-accent { stroke:#a92339; stroke-width:1.3; fill:none; stroke-linecap:round; stroke-linejoin:round; }
+#blood-reserve-hud .blood-glint { stroke:#f2e6e0; stroke-width:.65; fill:none; opacity:.7; stroke-linecap:round; }
+#blood-reserve-hud.critical .blood-accent { stroke:#ed4253; filter:drop-shadow(0 0 3px #a40019); }
+#blood-reserve-hud.feral .blood-frame { stroke:#b89391; }
+#blood-reserve-hud.feral .blood-accent { stroke:#ff475b; filter:drop-shadow(0 0 4px #d00023); }
+html.aetherius-browser-hidden #blood-reserve-hud, html.aetherius-view-loading #blood-reserve-hud, html.aetherius-view-chargen #blood-reserve-hud { display:none !important; }
+</style>
+<div id="blood-reserve-hud" role="progressbar" aria-label="Reserva de Sangue" aria-valuemin="0" aria-valuemax="100">
+ <div class="blood-vessel"><div class="blood-fill"></div></div>
+ <svg class="blood-ornament" viewBox="0 0 74 220" aria-hidden="true">
+  <path class="blood-frame" d="M37 4l4 8-4 5-4-5z M37 17v8 M22 31l6-8h18l6 8v132l-3 13-12 9-12-9-3-13z M27 32l4-5h12l4 5v130l-2 9-8 7-8-7-2-9z"/>
+  <path class="blood-frame" d="M19 40l-4 6v22m4-8-4 5m40-25 4 6v22m-4-8 4 5 M18 139l-4 7 5 17 5 4 M56 139l4 7-5 17-5 4 M24 178l-5 5 5 2 5-5 M50 178l5 5-5 2-5-5"/>
+  <path class="blood-glint" d="M24 36v91 M50 38v85 M30 29h14 M28 156l3 13 6 5 M49 155l-3 14-5 4"/>
+  <path class="blood-accent" d="M37 6v7 M15 72l3 4-3 4-3-4z M59 72l3 4-3 4-3-4z M37 181v7"/>
+  <path class="blood-frame" d="M18 191q5 3 9 1l3-4 3 4q4 2 8 0l3-4 3 4q4 2 9-1 M20 195q5 2 8 1l2 8 4-7h6l4 7 2-8q4 1 8-1 M28 207q9 5 18 0"/>
+  <path class="blood-accent" d="M27 193l3 10 3-8 M47 193l-3 10-3-8 M37 207c-1 2-3 4-3 6a3 3 0 0 0 6 0c0-2-2-4-3-6z"/>
+ </svg>
+</div>
+<script>
+(function(){
+ const el=document.getElementById('blood-reserve-hud'),fill=el.querySelector('.blood-fill');let timer;
+ window.setBloodReserveHud=function(value){
+  clearTimeout(timer);
+  if(window.aetheriusVeilHudActive||!value||value.v!==1||typeof value.blood!=='number'||!Number.isFinite(value.blood)){el.style.display='none';return;}
+  const blood=Math.max(0,Math.min(100,value.blood));el.style.display='block';fill.style.height=blood+'%';el.setAttribute('aria-valuenow',blood.toFixed(1));el.classList.toggle('critical',blood<=30);el.classList.toggle('feral',blood===0);
+  timer=setTimeout(()=>{el.style.display='none';},3500);
+ };
+})();
+</script>
+
+<link rel="stylesheet" href="ui-core/modules/supernatural/veil-seal.css">
+<link rel="stylesheet" href="ui-core/modules/supernatural/veil-terror-presentation.css">
+<script src="ui-core/modules/supernatural/veil-seal.js"></script>
+<script src="ui-core/modules/supernatural/veil-terror-presentation.js"></script>
+<script src="ui-core/modules/supernatural/veil-hud.js"></script>
+
+<script src="admin-panel/app.js" defer></script>
+<script src="residences/app.js"></script>
+</body>
+</html>
