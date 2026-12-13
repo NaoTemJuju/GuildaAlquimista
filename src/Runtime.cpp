@@ -3,10 +3,18 @@
 #include <RE/B/BGSCreatedObjectManager.h>
 #include <RE/E/EffectSetting.h>
 #include <RE/M/MagicCaster.h>
+#include <RE/S/SendHUDMessage.h>
+
+#include <algorithm>
+#include <cctype>
+#include <mutex>
+#include <unordered_map>
+#include <unordered_set>
 
 namespace GA {
 Config config;
 RE::TESObjectACTI* workbench{};
+RE::TESBoundObject* portableKit{};
 
 namespace {
 RE::TESForm* ResolveFormKey(std::string_view key)
@@ -107,13 +115,13 @@ bool ApplyCraftedSpecNow(const Json& spec)
             entry = player->GetEquippedEntryData(true);
         }
         if (!entry || !entry->object || !entry->object->IsWeapon()) {
-            RE::DebugNotification("Empunhe uma arma para aplicar o veneno.");
+            RE::SendHUDMessage::ShowHUDMessage("Empunhe uma arma para aplicar o veneno.");
             return false;
         }
         RetainTransientForm(created);
         entry->PoisonObject(product, 1);
         const std::string msg = "Veneno aplicado: " + (name.empty() ? std::string("Veneno") : name);
-        RE::DebugNotification(msg.c_str());
+        RE::SendHUDMessage::ShowHUDMessage(msg.c_str());
         logga::info("ApplyCrafted poison OK ({} efeitos, FormID={:08X}, arma={}).",
             effects.size(), product->GetFormID(), entry->object->GetName());
         return true;
@@ -166,6 +174,98 @@ public:
 };
 
 CraftedPotionSink g_craftedPotionSink;
+
+std::mutex g_toxicityMutex;
+std::unordered_map<std::string, int> g_effectTiers;
+std::unordered_set<std::string> g_ignoredItems{"guildalchemy.esp|000811", "dawnguard.esm|018ef3"};
+std::unordered_map<std::string, int> g_itemTierOverrides{
+    {"guildalchemy.esp|00081e", 5},
+    {"guildalchemy.esp|000831", 5},
+};
+std::unordered_map<std::string, int> g_craftedPotionTiers;
+int g_unknownEffectTier{5};
+
+std::string AsciiToLower(std::string_view input)
+{
+    std::string out;
+    out.reserve(input.size());
+    for (unsigned char ch : input) {
+        out.push_back(static_cast<char>(std::tolower(ch)));
+    }
+    return out;
+}
+
+std::string NormalizeStableKey(std::string_view raw)
+{
+    if (const auto parsed = Bridge::ParseFormKey(raw)) {
+        return AsciiToLower(parsed->ToStableString());
+    }
+    return AsciiToLower(raw);
+}
+
+std::string NormalizePotionName(std::string_view name)
+{
+    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.front()))) {
+        name.remove_prefix(1);
+    }
+    while (!name.empty() && std::isspace(static_cast<unsigned char>(name.back()))) {
+        name.remove_suffix(1);
+    }
+    if (name.size() > 120) {
+        name = name.substr(0, 120);
+    }
+    return std::string(name);
+}
+
+std::optional<std::string> GetNormalizedFormKey(const RE::TESForm* form)
+{
+    if (!form) return std::nullopt;
+    if (const auto* file = form->GetFile(0)) {
+        Bridge::FormKey fk{std::string(file->GetFilename()), form->GetLocalFormID()};
+        return AsciiToLower(fk.ToStableString());
+    }
+    return std::nullopt;
+}
+
+class ToxicitySyncSink final : public RE::BSTEventSink<SKSE::ModCallbackEvent> {
+public:
+    RE::BSEventNotifyControl ProcessEvent(
+        const SKSE::ModCallbackEvent* event,
+        RE::BSTEventSource<SKSE::ModCallbackEvent>*) override
+    {
+        if (!event || event->eventName != "AetheriusAlchemy.SyncToxicityMap") {
+            return RE::BSEventNotifyControl::kContinue;
+        }
+        auto parsed = Json::parse(event->strArg.c_str(), nullptr, false);
+        if (parsed.is_discarded() || !parsed.is_object()) {
+            logga::warn("SyncToxicityMap: payload JSON invalido.");
+            return RE::BSEventNotifyControl::kContinue;
+        }
+        std::lock_guard<std::mutex> lock(g_toxicityMutex);
+        if (parsed.value("reset", false)) {
+            g_craftedPotionTiers.clear();
+        }
+        if (parsed.contains("items") && parsed["items"].is_array()) {
+            std::size_t applied = 0;
+            for (const auto& entry : parsed["items"]) {
+                if (!entry.is_object()) continue;
+                const auto rawKey = entry.value("k", std::string{});
+                const auto rawName = entry.value("n", std::string{});
+                const int rawTier = entry.value("t", 0);
+                if (rawKey.empty() || rawName.empty() || rawTier < 1 || rawTier > 5) continue;
+                const auto normKey = NormalizeStableKey(rawKey);
+                const auto normName = NormalizePotionName(rawName);
+                if (normKey.empty() || normName.empty()) continue;
+                g_craftedPotionTiers[normKey + "|" + normName] = std::clamp(rawTier, 1, 5);
+                applied++;
+            }
+            logga::debug("SyncToxicityMap: {} entrada(s) sincronizada(s) (total {}).", applied, g_craftedPotionTiers.size());
+        }
+        return RE::BSEventNotifyControl::kContinue;
+    }
+};
+
+ToxicitySyncSink g_toxicitySyncSink;
 }
 
 bool LoadConfig()
@@ -184,9 +284,18 @@ bool LoadConfig()
         } else if (config.document.contains("forms") && config.document["forms"].is_object()) {
             config.workbenchKey = config.document["forms"].value("workbench", config.workbenchKey);
         }
+        if (config.document.contains("portableKit") && config.document["portableKit"].is_string()) {
+            config.portableKitKey = config.document["portableKit"].get<std::string>();
+        } else if (config.document.contains("forms") && config.document["forms"].is_object()) {
+            config.portableKitKey = config.document["forms"].value("portableKit", config.portableKitKey);
+        }
         config.activationEvent = config.document.value("activationEvent", config.activationEvent);
         if (config.activationEvent.empty() || config.activationEvent.size() > 64) {
             throw std::runtime_error("activationEvent invalido");
+        }
+        config.portableKitEvent = config.document.value("portableKitEvent", config.portableKitEvent);
+        if (config.portableKitEvent.empty() || config.portableKitEvent.size() > 64) {
+            throw std::runtime_error("portableKitEvent invalido");
         }
         spdlog::set_level(config.debug ? spdlog::level::debug : spdlog::level::info);
         return true;
@@ -198,6 +307,14 @@ bool LoadConfig()
 
 bool ResolveForms()
 {
+    auto* kitBase = ResolveFormKey(config.portableKitKey);
+    portableKit = kitBase ? kitBase->As<RE::TESBoundObject>() : nullptr;
+    if (portableKit) {
+        logga::info("Kit alquimico portatil resolvido: {:08X} ({}).", portableKit->GetFormID(), config.portableKitKey);
+    } else {
+        logga::warn("Kit alquimico portatil '{}' nao encontrado; atalho MISC no inventario ficara inativo.", config.portableKitKey);
+    }
+
     auto* base = ResolveFormKey(config.workbenchKey);
     workbench = base ? base->As<RE::TESObjectACTI>() : nullptr;
     if (workbench) {
@@ -220,5 +337,121 @@ void RegisterCraftedPotionSink()
         registered = true;
         logga::info("Listener ModEvent AetheriusAlchemy.ApplyCrafted registrado.");
     }
+}
+
+bool LoadToxicityTiers()
+{
+    std::lock_guard<std::mutex> lock(g_toxicityMutex);
+    g_effectTiers.clear();
+    g_ignoredItems = {"guildalchemy.esp|000811", "dawnguard.esm|018ef3"};
+    g_itemTierOverrides = {
+        {"guildalchemy.esp|00081e", 5},
+        {"guildalchemy.esp|000831", 5},
+    };
+    g_unknownEffectTier = 5;
+
+    try {
+        std::ifstream file("Data/SKSE/Plugins/GuildAlchemy_Tiers.json");
+        if (!file) {
+            logga::warn("GuildAlchemy_Tiers.json ausente; usando overrides padrao e fallback tier 5.");
+            return false;
+        }
+        Json doc;
+        file >> doc;
+        g_unknownEffectTier = std::clamp(doc.value("unknownEffectTier", 5), 1, 5);
+        if (doc.contains("ignoreItems") && doc["ignoreItems"].is_array()) {
+            for (const auto& item : doc["ignoreItems"]) {
+                if (item.is_string()) {
+                    const auto norm = NormalizeStableKey(item.get<std::string>());
+                    if (!norm.empty()) g_ignoredItems.insert(norm);
+                }
+            }
+        }
+        if (doc.contains("itemTierOverrides") && doc["itemTierOverrides"].is_object()) {
+            for (const auto& [k, v] : doc["itemTierOverrides"].items()) {
+                if (!v.is_number_integer()) continue;
+                const auto norm = NormalizeStableKey(k);
+                if (!norm.empty()) {
+                    g_itemTierOverrides[norm] = std::clamp(v.get<int>(), 1, 5);
+                }
+            }
+        }
+        if (doc.contains("effects") && doc["effects"].is_object()) {
+            for (const auto& [k, v] : doc["effects"].items()) {
+                if (!v.is_number_integer()) continue;
+                const auto norm = NormalizeStableKey(k);
+                if (!norm.empty()) {
+                    g_effectTiers[norm] = std::clamp(v.get<int>(), 1, 5);
+                }
+            }
+        }
+        logga::info("GuildAlchemy_Tiers.json carregado ({} efeitos, {} overrides, {} ignorados).",
+            g_effectTiers.size(), g_itemTierOverrides.size(), g_ignoredItems.size());
+        return true;
+    } catch (const std::exception& error) {
+        logga::error("GuildAlchemy_Tiers.json invalido: {}", error.what());
+        return false;
+    }
+}
+
+void RegisterToxicitySyncSink()
+{
+    static bool registered = false;
+    if (registered) return;
+    if (auto* src = SKSE::GetModCallbackEventSource()) {
+        src->AddEventSink(&g_toxicitySyncSink);
+        registered = true;
+        logga::info("Listener ModEvent AetheriusAlchemy.SyncToxicityMap registrado.");
+    }
+}
+
+std::optional<int> ResolvePotionToxicityTier(const RE::TESForm* form, const char* displayName)
+{
+    if (!form) return std::nullopt;
+    const auto* alch = form->As<RE::AlchemyItem>();
+    if (!alch || alch->IsPoison() || alch->IsFood() || alch->effects.empty()) {
+        return std::nullopt;
+    }
+
+    const auto itemKey = GetNormalizedFormKey(alch);
+    std::lock_guard<std::mutex> lock(g_toxicityMutex);
+
+    if (itemKey) {
+        if (g_ignoredItems.contains(*itemKey)) {
+            return std::nullopt;
+        }
+        if (const auto ovIt = g_itemTierOverrides.find(*itemKey); ovIt != g_itemTierOverrides.end()) {
+            return ovIt->second;
+        }
+        if (displayName && *displayName) {
+            const auto normName = NormalizePotionName(displayName);
+            if (!normName.empty()) {
+                const auto craftedKey = *itemKey + "|" + normName;
+                if (const auto cIt = g_craftedPotionTiers.find(craftedKey); cIt != g_craftedPotionTiers.end()) {
+                    return cIt->second;
+                }
+            }
+        }
+    }
+
+    int maxTier = 0;
+    for (const auto* eff : alch->effects) {
+        if (!eff || !eff->baseEffect) continue;
+        const auto mgefKey = GetNormalizedFormKey(eff->baseEffect);
+        int tier = g_unknownEffectTier;
+        if (mgefKey) {
+            if (const auto eIt = g_effectTiers.find(*mgefKey); eIt != g_effectTiers.end()) {
+                tier = eIt->second;
+            }
+        }
+        if (tier > maxTier) {
+            maxTier = tier;
+        }
+    }
+
+    if (maxTier <= 0) {
+        return std::nullopt;
+    }
+    return std::clamp(maxTier, 1, 5);
 }
 }

@@ -1,0 +1,77 @@
+// Hearthbrew - brew potions by hand in Skyrim Special Edition.
+// Copyright (C) 2026 evodube. GPL-3.0 (LICENSE.txt).
+#pragma once
+
+#include "../sim/Lab.h"
+
+// The potions: what the game just brewed, the ingredients that went into it, and the hand-brewed potion that takes its
+// place.
+//
+// The game brews as it always does (your skill, perks and Fortify Alchemy, the ingredients used up, the effects learnt,
+// the skill raised). Brewing it by hand then swaps that potion for one of the same effects, as much stronger and longer
+// as the rank earned (or weaker, if it Failed), named for its rank ("Master Poison of Paralysis"): one of the empty
+// potions in Hearthbrew.esp, made into it (as Hearthcooking's dishes), kept whole in the SKSE co-save. Quick Brew leaves
+// the game's own.
+namespace Potions
+{
+	// How an ingredient's made ready: ground in the mortar, or (a liquid, or a powder already) straight into a dish
+	enum class Prep
+	{
+		Grind,
+		Liquid,  // an egg cracked, an oil or blood poured
+		Powder,  // a dust, salts, bone meal: tipped in as it is
+		Juice,   // berries, grapes: squeezed in a dish, the juice poured
+		Chop     // mushrooms, hearts, flesh: chopped with a knife on the board
+	};
+
+	struct Ingredient
+	{
+		RE::TESBoundObject* form = nullptr;  // (an ingredient; or a mod recipe's water, oil, salt ...)
+		std::string         name;
+		std::string         model;     // meshes\-relative
+		double              hardness = 0.5;  // 0 a petal .. 1 a bone (how fine it grinds, how long it steeps)
+		Prep                prep = Prep::Grind;
+		float               colour[3]{ 0.8f, 0.6f, 0.25f };  // a liquid's colour in its dish
+		bool                powderKnown = false;              // its ground colour is known (else from its own skin)
+		bool                paste = false;                    // crushed to a paste, not a powder (garlic)
+		bool                bulb = false;                     // a head that breaks into its cloves first (garlic)
+		float               powder[3]{ 0.86f, 0.82f, 0.72f };  // the colour it grinds to (garlic ivory, deathbell violet ...)
+	};
+
+	struct Brew
+	{
+		RE::AlchemyItem*        potion = nullptr;  // what the game made
+		std::string             name;              // its name
+		bool                    poison = false;
+		std::vector<Ingredient> ings;              // what went into it (two or three)
+		float                   colour[3]{ 0.8f, 0.3f, 0.25f };  // the brew's colour in the flask
+	};
+
+	void OnDataLoaded();  // starts watching the alchemy lab
+	void SetOnBrewed(std::function<void()> a_fn);  // called (main thread) a frame after the game brews a potion at a lab
+
+	// The potion the game just brewed at an alchemy lab, and its ingredients; false if there's none waiting
+	bool TakeWaiting(Brew& a_out);
+
+	// Aetherius Fork: classifica um ingrediente a partir do Form real (ou nome fallback) usando as mesmas regras do Hearthbrew
+	Ingredient ClassifyIngredient(RE::TESBoundObject* a_form, const std::string& a_fallbackName);
+
+	// Swaps the player's newly brewed potion for the hand-brewed one at a rank; returns what was given (the game's own
+	// if it couldn't be made) and its name
+	RE::AlchemyItem* Give(const Brew& a_brew, hb::Rank a_rank, std::string& a_name);
+
+	double Hardness(const std::string& a_name);
+	double Hardness(const std::string& a_name, bool& a_known);  // known: its name said (else middling)
+	bool   EspLoaded();  // Hearthbrew.esp is in the load order (its empty potions are the ranked ones)
+	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3]);
+	Prep   PrepOf(const std::string& a_name, float (&a_colour)[3], bool& a_known);  // known: its name said
+	Prep   PrepOfModel(const std::string& a_model, float (&a_colour)[3], bool& a_known);  // by its mesh's file name
+	double HardnessOfModel(const std::string& a_model);  // -1: nothing to go by
+	bool   PasteOf(const std::string& a_name);  // crushed to a paste in the mortar (garlic, roots, moss, honeycomb ...)
+	bool   PowderColour(const std::string& a_name, float (&a_out)[3]);  // what it grinds to, if it's known
+
+	// SKSE co-save: which created potions are ours, and their names
+	void Save(SKSE::SerializationInterface* a_intfc);
+	void Load(SKSE::SerializationInterface* a_intfc);
+	void Revert();
+}

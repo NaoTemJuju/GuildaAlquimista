@@ -1,0 +1,17 @@
+{
+  "name": "hearthbrew",
+  "version-string": "0.1.30",
+  "builtin-baseline": "3216b5541d1e352dbafbe014e154877cc1521f31",
+  "dependencies": [
+    "directxmath",
+    "directxtk",
+    "fmt",
+    "nlohmann-json",
+    "rapidcsv",
+    "simpleini",
+    "spdlog",
+    "toml11",
+    "xbyak",
+    { "name": "imgui", "features": ["dx11-binding"] }
+  ]
+}

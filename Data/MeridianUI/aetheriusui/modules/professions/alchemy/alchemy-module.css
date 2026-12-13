@@ -25,12 +25,6 @@
 .ga-old-shell kbd {margin-left:9px;padding:3px 5px;border:1px solid #687d69;border-radius:3px;font-size:10px;color:var(--muted)}
 .ga-old-shell .status-row {display:flex;align-items:center;gap:8px;min-height:37px;padding:0 30px;font-size:11px;color:var(--gold)}
 .ga-old-shell .status-dot {width:6px;height:6px;border-radius:50%;background:var(--emerald);box-shadow:0 0 8px var(--emerald)}
-.ga-old-shell .test-rank-bar {margin-left:auto;display:flex;align-items:center;gap:5px}
-.ga-old-shell .test-rank-label {font-size:10px;color:var(--muted);margin-right:2px}
-.ga-old-shell .test-rank-btn {padding:3px 8px;border:1px solid #355a41;border-radius:3px;background:#0a1f14;color:#c9d6c5;font-size:10px;line-height:1.2}
-.ga-old-shell .test-rank-btn:hover:not(:disabled) {border-color:var(--emerald);color:var(--cream)}
-.ga-old-shell .test-rank-btn.active {border-color:var(--emerald-bright);background:#1b472d;color:var(--cream);font-weight:bold}
-.ga-old-shell .test-rank-btn:disabled {opacity:.45;cursor:default}
 .ga-old-shell .demo-tag {margin-left:auto;color:#7db28d;font-size:9px;font-weight:bold;letter-spacing:.17em}
 .ga-old-shell .columns {display:grid;grid-template-columns:.98fr 1.12fr .98fr;gap:10px;flex:1;min-height:0;padding:0 17px 9px}
 .ga-old-shell .panel {display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel);border:1px solid var(--line);padding:16px 18px 14px;overflow:hidden;position:relative}
@@ -628,8 +622,6 @@ html, .ga-old-shell {background:transparent!important}
 .ga-old-shell .field-row label,
 .ga-old-shell .option-note,
 .ga-old-shell .progress-label,
-.ga-old-shell .test-rank-label,
-.ga-old-shell .test-rank-btn,
 .ga-old-shell kbd {
   font-size: 12px;
 }
@@ -676,16 +668,6 @@ html, .ga-old-shell {background:transparent!important}
 }
 
 /* Pesquisa Alquimica & Caldeirao de Solventes */
-.ga-old-shell .test-rank-btn.researcher-toggle {
-  margin-left: 8px;
-  border-color: #6a5a2c;
-  color: #e2ca8a;
-}
-.ga-old-shell .test-rank-btn.researcher-toggle.active {
-  border-color: #d9b86c;
-  background: #3a2e12;
-  color: #fff2cb;
-}
 .ga-old-shell .research-columns {
   display: grid;
   grid-template-columns: 1.08fr .92fr;
@@ -1218,28 +1200,6 @@ html, .ga-old-shell {background:transparent!important}
   padding: 0 0 0 4px;
   margin-left: 4px;
   color: #cbb078;
-}
-.ga-old-shell.ga-v2 .test-rank-btn {
-  border: 0;
-  border-bottom: 1.5px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: #9fb0a3;
-  padding: 2px 6px;
-}
-.ga-old-shell.ga-v2 .test-rank-btn.active {
-  border-bottom-color: #78dda1;
-  background: radial-gradient(ellipse at bottom, rgba(79, 199, 135, .18), transparent 75%);
-  color: #f6f1e4;
-}
-.ga-old-shell.ga-v2 .test-rank-btn.researcher-toggle {
-  border-bottom-color: rgba(194, 165, 108, .35);
-  color: #e2ca8a;
-}
-.ga-old-shell.ga-v2 .test-rank-btn.researcher-toggle.active {
-  border-bottom-color: #dec17b;
-  background: radial-gradient(ellipse at bottom, rgba(222, 193, 123, .22), transparent 75%);
-  color: #fff2cb;
 }
 .ga-old-shell.ga-v2 .status-row {
   min-height: 22px;

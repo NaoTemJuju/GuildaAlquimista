@@ -647,7 +647,7 @@ function install(mp, { log = console } = {}) {
                   const res = globalThis.aetheriusApplyPotionToxicity?.(
                     actorId,
                     crafted.effectKeys.length > 0 ? crafted.effectKeys : baseEffectKeys,
-                    fallbackTier,
+                    crafted.effectKeys.length > 0 ? 1 : fallbackTier,
                     0,
                     crafted.toxicityMultiplier,
                   );

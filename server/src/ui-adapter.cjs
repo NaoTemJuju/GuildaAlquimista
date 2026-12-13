@@ -78,6 +78,8 @@ function registerAlchemyUiHandlers(router, service, { moduleId = 'alchemy' } = {
   router.register(moduleId, 'snapshot', wrap((ctx, payload) => service.getSnapshot(ctx, payload)));
   router.register(moduleId, 'prepare', wrap((ctx, payload) => service.prepare(ctx, payload)));
   router.register(moduleId, 'craft', wrap((ctx, payload) => service.craft(ctx, payload)));
+  router.register(moduleId, 'startMinigame', wrap((ctx, payload) => service.startMinigame(ctx, payload)));
+  router.register(moduleId, 'completeMinigame', wrap((ctx, payload) => service.completeMinigame(ctx, payload)));
   router.register(moduleId, 'craftAux', wrap((ctx, payload) => service.craftAuxiliary(ctx, payload)));
   router.register(moduleId, 'cancel', wrap((ctx, payload) => service.cancel(ctx, payload)));
   router.register(moduleId, 'close', wrap((ctx, payload) => service.cancel(ctx, payload)));

@@ -10,7 +10,11 @@ void OnSKSEMessage(SKSE::MessagingInterface::Message* message)
         if (GA::ResolveForms()) {
             GA::RegisterActivationSink();
         }
+        GA::LoadToxicityTiers();
+        GA::InstallPortableKitHook();
+        GA::InstallItemCardHook();
         GA::RegisterCraftedPotionSink();
+        GA::RegisterToxicitySyncSink();
     }
 }
 }

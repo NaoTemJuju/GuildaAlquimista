@@ -128,7 +128,11 @@ function calculateRecipe({
   }
 
   const availableBottles = bottleType === 'crystallized' ? Number(crystallizedBottles ?? 0) : Number(bottles ?? 0);
-  const baseMaxCap = Math.min(config.maxOperations ?? 100, availableBottles);
+  const hasRefinement = Boolean(request.removeEffect || request.stabilizeEffect || request.concentrateEffect || request.reagent);
+  const configCap = hasRefinement
+    ? Number(config.maxRefinedOperations ?? 3)
+    : Number(config.maxOperations ?? 5);
+  const baseMaxCap = Math.min(configCap, availableBottles);
   const maxCap = portable ? Math.min(config.portable?.maxOperations ?? 2, baseMaxCap) : baseMaxCap;
   const unitCosts = computeCosts(request.ingredients, 1, request.reagent || null, 1);
   const maximum = computeMaximum(inventoryByDefId, unitCosts, maxCap);
@@ -224,7 +228,7 @@ function calculateRecipe({
   const perkSet = new Set([...activePerks].map(normalizeFormKey));
   const doubled = perkSet.has(doubleToilKey);
 
-  const timeMultiplier = portable ? Number(config.portable?.timeMultiplier ?? 1.5) : 1.0;
+  const timeMultiplier = portable ? Number(config.portable?.timeMultiplier ?? 6.0) : 1.0;
   const stages = [
     { name: 'Preparando', seconds: batchSeconds(operations, normRank, config.timing) }
   ];
@@ -277,6 +281,9 @@ function calculateRecipe({
       bottleCost,
       dregsOutputCount: operations,
       maximum,
+      hasRefinement,
+      maxTier: 1,
+      minigameRequired: !portable && Boolean(config.minigame?.enabled),
       outputCount: 0,
       previewOutputCount: operations * (doubled ? 2 : 1),
       doubleToil: doubled,
@@ -303,7 +310,7 @@ function calculateRecipe({
     power *= 1.0 + alchemySkill * 0.01;
   }
   if (portable) {
-    power *= Number(config.portable?.powerMultiplier ?? 0.8);
+    power *= Number(config.portable?.powerMultiplier ?? 0.5);
   }
   if (!Number.isFinite(power) || power <= 0 || power > 100) {
     fail('INVALID_ALCHEMY_POWER', 'Os modificadores de alquimia produziram potência inválida.');
@@ -414,7 +421,12 @@ function calculateRecipe({
   if (!remaining.length) fail('EMPTY_RECIPE', 'A preparação não pode terminar sem virtudes.');
 
   let baseValue = 0;
-  for (const eff of remaining) baseValue += effectValue(eff);
+  let maxTier = 1;
+  for (const eff of remaining) {
+    baseValue += effectValue(eff);
+    const t = Number(eff.tier || 1);
+    if (Number.isFinite(t) && t > maxTier) maxTier = Math.min(5, Math.max(1, Math.floor(t)));
+  }
 
   const outputCount = operations * (doubled ? 2 : 1);
 
@@ -475,6 +487,9 @@ function calculateRecipe({
     bottleCost,
     dregsOutputCount: 0,
     maximum,
+    hasRefinement,
+    maxTier,
+    minigameRequired: !portable && Boolean(config.minigame?.enabled),
     outputCount,
     doubleToil: doubled,
     baseValue,
@@ -515,6 +530,9 @@ function buildUiPreview(recipe, token, inventoryByDefId, ingredientCatalogByDefI
       canSignPotion: rankIdx >= 4 && !recipe.portable,
       dregsOutputCount: recipe.dregsOutputCount ?? recipe.request.operations,
       maxOperations: recipe.maximum,
+      hasRefinement: Boolean(recipe.hasRefinement),
+      maxTier: Number(recipe.maxTier || 1),
+      minigameRequired: Boolean(recipe.minigameRequired),
       outputCount: recipe.previewOutputCount ?? recipe.request.operations,
       doubleToil: recipe.doubleToil,
       craftSeconds: recipe.craftSeconds,
@@ -568,6 +586,9 @@ function buildUiPreview(recipe, token, inventoryByDefId, ingredientCatalogByDefI
     canSignPotion: rankIdx >= 4 && !recipe.portable,
     dregsOutputCount: 0,
     maxOperations: recipe.maximum,
+    hasRefinement: Boolean(recipe.hasRefinement),
+    maxTier: Number(recipe.maxTier || 1),
+    minigameRequired: Boolean(recipe.minigameRequired),
     outputCount: recipe.outputCount,
     doubleToil: recipe.doubleToil,
     craftSeconds: recipe.craftSeconds,

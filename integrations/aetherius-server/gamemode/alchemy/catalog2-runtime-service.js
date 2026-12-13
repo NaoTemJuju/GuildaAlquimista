@@ -26,9 +26,9 @@ const HOSTILE_HIT_WINDOW_MS = 3500;
 function resolveAlchemyModule() {
   const candidates = [
     process.env.AETHERIUS_ALCHEMY_MODULE_PATH,
-    'E:/Aetherius/Alquimia/ModAlquimia/GuildaAlquimista-Hearthbrew/server/src/index.cjs',
     path.resolve(__dirname, '../../gameplay/alchemy/src/index.cjs'),
-    'E:/Aetherius/Alquimia/ModAlquimia/GuildaAlquimista/server/src/index.cjs',
+    path.resolve(process.cwd(), 'gameplay/alchemy/src/index.cjs'),
+    path.resolve(__dirname, '../../../../server/src/index.cjs'),
   ].filter(Boolean);
 
   for (const candidate of candidates) {

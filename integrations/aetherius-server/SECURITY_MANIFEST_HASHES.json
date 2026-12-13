@@ -1,0 +1,55 @@
+{
+  "generatedAt": "2026-12-13",
+  "purpose": "Hashes SHA-256 oficiais para inclusão em config/security-manifest.json (tools/build-security-manifest.js) e data/manifest.json.",
+  "sksePlugins": [
+    {
+      "name": "GuildAlchemy.dll",
+      "relativePath": "SKSE/Plugins/GuildAlchemy.dll",
+      "size": 3617792,
+      "sha256": "d8e72edcb22d2beeeda2cbab2fc886017a20b15ec8cdd785e5762523a6124726"
+    },
+    {
+      "name": "Hearthbrew.dll",
+      "relativePath": "SKSE/Plugins/Hearthbrew.dll",
+      "size": 2309120,
+      "sha256": "4c680123b15f2438c1462c6be041df572f2f7c854e0855ea1d0052997f6485d7"
+    }
+  ],
+  "dataPlugins": [
+    {
+      "name": "GuildAlchemy.esp",
+      "size": 109904,
+      "crc32": -1646361441,
+      "sha256": "dd64fb10224e700e0457c38a81976f13e66b66dfad0a0e94c13a4c6a44b7597e",
+      "isLight": true,
+      "isMaster": false,
+      "shipped": true
+    }
+  ],
+  "configs": [
+    {
+      "name": "GuildAlchemy.json",
+      "relativePath": "SKSE/Plugins/GuildAlchemy.json",
+      "size": 183,
+      "sha256": "c41c6d8107a64ddf5f9b8bedb69319a4de3cf8f9d8aa50143f671bae52b33724"
+    },
+    {
+      "name": "GuildAlchemy_Tiers.json",
+      "relativePath": "SKSE/Plugins/GuildAlchemy_Tiers.json",
+      "size": 1917,
+      "sha256": "67bbc8d127730909e419e825fc3b1341f632da6ddd0b8d37947e696f698d558d"
+    },
+    {
+      "name": "Hearthbrew.ini",
+      "relativePath": "SKSE/Plugins/Hearthbrew.ini",
+      "size": 535,
+      "sha256": "366197792e675ea54ff96550a5c9e2bb6e212dbfc40d7f25130184166d2812db"
+    },
+    {
+      "name": "Hearthbrew_Ingredients.ini",
+      "relativePath": "SKSE/Plugins/Hearthbrew/Ingredients/Hearthbrew_Ingredients.ini",
+      "size": 12431,
+      "sha256": "31924cc0a000277955f9363085c17428ffc76424cd4164ed9c8c4380c7fea9a0"
+    }
+  ]
+}

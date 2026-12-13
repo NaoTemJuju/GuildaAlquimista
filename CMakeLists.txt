@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.25)
 project(GuildAlchemy VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 set(COMMONLIB_PATH "${CMAKE_CURRENT_SOURCE_DIR}/external/CommonLibSSE-NG" CACHE PATH "alandtse CommonLibVR ng checkout")
 set(ENABLE_SKYRIM_SE ON CACHE BOOL "" FORCE)
 set(ENABLE_SKYRIM_AE ON CACHE BOOL "" FORCE)
@@ -15,17 +15,21 @@ if(NOT COMMAND add_commonlibsse_plugin)
   include("${COMMONLIB_PATH}/cmake/CommonLibSSE.cmake")
 endif()
 find_package(nlohmann_json CONFIG REQUIRED)
+find_path(FRIDA_GUM_INCLUDE_DIR NAMES frida-gum.h REQUIRED)
+find_library(FRIDA_GUM_LIBRARY NAMES frida-gum REQUIRED)
 add_commonlibsse_plugin(GuildAlchemy NAME "GuildAlchemy" AUTHOR "Guild Alchemy" SOURCES
   src/BridgeProtocol.cpp
   src/Plugin.cpp
+  src/PortableKitHook.cpp
   src/Runtime.cpp
   src/UI.cpp
 )
-target_include_directories(GuildAlchemy PRIVATE src)
+set_source_files_properties(src/PortableKitHook.cpp PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
+target_include_directories(GuildAlchemy PRIVATE src "${FRIDA_GUM_INCLUDE_DIR}")
 target_compile_definitions(GuildAlchemy PRIVATE GUILDALCHEMY_VERSION="${PROJECT_VERSION}")
 target_precompile_headers(GuildAlchemy PRIVATE src/PCH.h)
 target_compile_options(GuildAlchemy PRIVATE /Zc:preprocessor /utf-8 /W4)
-target_link_libraries(GuildAlchemy PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(GuildAlchemy PRIVATE nlohmann_json::nlohmann_json "${FRIDA_GUM_LIBRARY}")
 install(TARGETS GuildAlchemy RUNTIME DESTINATION SKSE/Plugins LIBRARY DESTINATION SKSE/Plugins)
 install(DIRECTORY Data/ DESTINATION .)
 

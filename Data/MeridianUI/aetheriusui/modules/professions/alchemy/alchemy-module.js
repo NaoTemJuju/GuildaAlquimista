@@ -162,15 +162,6 @@
         <div class="status-row" data-rp="status-row">
           <span class="status-dot" aria-hidden="true"></span>
           <span data-rp="status">Conectando à mesa de pesquisa...</span>
-          <div class="test-rank-bar" data-rp="test-bar" hidden>
-            <span class="test-rank-label">Teste:</span>
-            <button type="button" class="test-rank-btn" data-rp-rank="novice">Novato</button>
-            <button type="button" class="test-rank-btn" data-rp-rank="apprentice">Aprendiz</button>
-            <button type="button" class="test-rank-btn" data-rp-rank="adept">Adepto</button>
-            <button type="button" class="test-rank-btn" data-rp-rank="specialist">Especialista</button>
-            <button type="button" class="test-rank-btn" data-rp-rank="master">Mestre</button>
-            <button type="button" class="test-rank-btn researcher-toggle" data-rp="toggle-researcher">Pesquisador</button>
-          </div>
         </div>
 
         <div class="v2-workspace v2-rp-workspace">
@@ -262,7 +253,6 @@
       rank: 'novice',
       alchemy: 20,
       isResearcher: false,
-      testRanksEnabled: false,
       mode: 'basic',
       basicSolvents: 0,
       advancedSolvents: 0,
@@ -330,7 +320,6 @@
       if (res.rank !== undefined) state.rank = String(res.rank || 'novice').toLowerCase();
       if (Number.isFinite(res.alchemy)) state.alchemy = res.alchemy;
       if (typeof res.isResearcher === 'boolean') state.isResearcher = res.isResearcher;
-      if (typeof res.testRanksEnabled === 'boolean') state.testRanksEnabled = res.testRanksEnabled;
       if (validCount(res.basicSolvents)) state.basicSolvents = res.basicSolvents;
       if (validCount(res.advancedSolvents)) state.advancedSolvents = res.advancedSolvents;
       if (validCount(res.papers)) state.papers = res.papers;
@@ -428,22 +417,6 @@
       statusEl.textContent = state.statusMessage;
       statusEl.className = state.statusError ? 'status-error' : '';
       statusRow?.classList.toggle('error', Boolean(state.statusError));
-
-      const testBar = $('test-bar');
-      if (testBar) {
-        testBar.hidden = !state.testRanksEnabled;
-        if (state.testRanksEnabled) {
-          testBar.querySelectorAll('[data-rp-rank]').forEach(btn => {
-            btn.classList.toggle('active', btn.dataset.rpRank === (RANK_ORDER[rankIdx] || 'novice'));
-            btn.disabled = state.pending;
-          });
-          const resBtn = $('toggle-researcher');
-          if (resBtn) {
-            resBtn.classList.toggle('active', state.isResearcher);
-            resBtn.disabled = state.pending;
-          }
-        }
-      }
 
       $('solvent-stock').textContent = 'Tempo: ' + state.durationSeconds + 's';
       $('scribe-stock').textContent = 'Papel ' + state.papers + '/' + state.paperCost + ' · Carvão ' + state.charcoals + '/' + state.charcoalCost;
@@ -724,7 +697,7 @@
     shell.querySelector('[data-rp-tab="basic"]').addEventListener('click', () => { state.mode = 'basic'; render(); });
     shell.querySelector('[data-rp-tab="advanced"]').addEventListener('click', () => {
       if (!state.isResearcher) {
-        state.statusMessage = 'Aparato Avançado exclusivo do cargo Pesquisador (ative o botão Pesquisador para testar).';
+        state.statusMessage = 'Aparato Avançado exclusivo do cargo Pesquisador.';
         state.statusError = true;
         render();
         return;
@@ -743,37 +716,6 @@
     });
     $('transcribe-all')?.addEventListener('click', () => void transcribeAll());
     $('close').addEventListener('click', () => closeWorkshopUi(context));
-    shell.querySelectorAll('[data-rp-rank]').forEach(btn => btn.addEventListener('click', async () => {
-      if (state.pending) return;
-      state.pending = true;
-      render();
-      try {
-        await send('setTestRank', { rank: btn.dataset.rpRank });
-        const snap = await send('researchSnapshot', {});
-        if (!isAborted()) applyData(snap);
-      } finally {
-        state.pending = false;
-        if (!isAborted()) render();
-      }
-    }));
-    $('toggle-researcher')?.addEventListener('click', async () => {
-      if (state.pending) return;
-      state.pending = true;
-      render();
-      try {
-        const res = await send('setTestResearcher', { enabled: !state.isResearcher });
-        if (!isAborted() && res && res.ok) {
-          state.isResearcher = Boolean(res.isResearcher);
-          if (state.isResearcher) state.mode = 'advanced';
-          else if (state.mode === 'advanced') state.mode = 'basic';
-          state.statusMessage = state.isResearcher ? 'Cargo de teste ativado: Pesquisador (Aparato Avançado liberado).' : 'Cargo Pesquisador desativado.';
-          state.statusError = false;
-        }
-      } finally {
-        state.pending = false;
-        if (!isAborted()) render();
-      }
-    });
 
     const cleanup = () => {
       if (disposed) return;
@@ -841,15 +783,7 @@
         <div class="status-row" data-ga="status-row">
           <span class="status-dot" aria-hidden="true"></span>
           <span data-ga="status">Conectando à bancada de alquimia...</span>
-          <span class="portable-badge" data-ga="portable-badge" hidden>KIT PORTÁTIL · −20% potência · +50% tempo · Máx. 2</span>
-          <div class="test-rank-bar" data-ga="test-rank-bar" hidden>
-            <span class="test-rank-label">Teste:</span>
-            <button type="button" class="test-rank-btn" data-test-rank="novice">Novato</button>
-            <button type="button" class="test-rank-btn" data-test-rank="apprentice">Aprendiz</button>
-            <button type="button" class="test-rank-btn" data-test-rank="adept">Adepto</button>
-            <button type="button" class="test-rank-btn" data-test-rank="specialist">Especialista</button>
-            <button type="button" class="test-rank-btn" data-test-rank="master">Mestre</button>
-          </div>
+          <span class="portable-badge" data-ga="portable-badge" hidden>KIT PORTÁTIL · −50% potência · Tempo 6× · Máx. 2</span>
         </div>
 
         <div class="v2-workspace">
@@ -1125,7 +1059,6 @@
       crafting: false,
       craftTimer: null,
       visibleLimit: 24,
-      testRanksEnabled: false,
       ingredientsSeq: 0,
       portable: portableMode,
       bottleType: 'normal',
@@ -1187,7 +1120,6 @@
       if (validCount(res.revision)) state.revision = res.revision;
       if (res.rank !== undefined) state.rank = rankToIndex(res.rank);
       if (Number.isFinite(res.alchemy)) state.alchemy = res.alchemy;
-      if (typeof res.testRanksEnabled === 'boolean') state.testRanksEnabled = res.testRanksEnabled;
       if (validCount(res.bottles)) state.bottles = res.bottles;
       if (validCount(res.crystallizedBottles)) state.crystallizedBottles = res.crystallizedBottles;
       if (validCount(res.dregsCount)) state.dregsCount = res.dregsCount;
@@ -1235,31 +1167,6 @@
         const ownedIds = new Set(state.ingredients.map(i => i.id));
         state.selected = state.selected.filter(id => ownedIds.has(id));
         render();
-      }
-    }
-
-    async function switchTestRank(rankKey) {
-      if (isAborted() || state.pending || state.crafting) return;
-      state.pending = true;
-      renderControls();
-      try {
-        const res = await sendIntent('setTestRank', { rank: rankKey });
-        if (isAborted()) return;
-        if (!res || res.ok === false) {
-          notify(res?.message || 'Não foi possível alterar a patente de teste.', true);
-          return;
-        }
-        applyServerPayload(res);
-        state.preview = null;
-        state.process = null;
-        state.pending = false;
-        await loadSnapshot();
-        notify('Patente de teste alterada para ' + (RANKS[state.rank] || rankKey) + ' (Alquimia ' + Math.floor(state.alchemy || 0) + ').', false);
-      } catch (err) {
-        if (!isAborted()) notify(err?.message || 'Falha ao alterar patente de teste.', true);
-      } finally {
-        state.pending = false;
-        if (!isAborted()) render();
       }
     }
 
@@ -1630,7 +1537,7 @@
         $('summary-kind').textContent = 'AGUARDANDO';
         $('yield').textContent = '—';
         $('yield-note').textContent = state.portable
-          ? 'Kit Portátil: −20% potência, +50% tempo, máx. 2 operações.'
+          ? 'Kit Portátil: −50% potência, tempo 6×, máx. 2 operações.'
           : '';
       } else {
         for (const item of preview.costs || []) {
@@ -1777,6 +1684,15 @@
         const materials = new Map();
         for (const recipe of list) {
           for (const inp of recipe.inputs || []) {
+            if (Array.isArray(inp.anyOf) && inp.anyOf.length > 0) {
+              for (const opt of inp.anyOf) {
+                const oKey = String(opt.key || opt.name);
+                if (!materials.has(oKey)) {
+                  materials.set(oKey, { name: opt.name || oKey, count: Number(opt.available || 0), requiredTool: false });
+                }
+              }
+              continue;
+            }
             const key = String(inp.key || inp.name);
             if (!materials.has(key)) {
               materials.set(key, { name: inp.name, count: Number(inp.available || 0), requiredTool: false });
@@ -1830,6 +1746,9 @@
         for (const inp of recipe.inputs || []) {
           const ok = Number(inp.available || 0) >= Number(inp.required || 1);
           const chip = node('span', `${inp.required}× ${inp.name} (${inp.available})`, 'aux-req-chip' + (ok ? ' has-stock' : ' missing-stock'));
+          if (Array.isArray(inp.anyOf) && inp.anyOf.length > 0) {
+            chip.title = 'Aceita: ' + inp.anyOf.map(o => `${o.name} (${o.available || 0})`).join(', ');
+          }
           reqList.append(chip);
         }
         if (recipe.requiredItem) {
@@ -1850,19 +1769,6 @@
       }
     }
 
-    function renderTestRankButtons() {
-      const bar = $('test-rank-bar');
-      if (!bar) return;
-      bar.hidden = !state.testRanksEnabled;
-      if (!state.testRanksEnabled) return;
-      const activeKey = RANK_ORDER[state.rank] || 'none';
-      bar.querySelectorAll('[data-test-rank]').forEach(btn => {
-        const key = btn.dataset.testRank;
-        btn.classList.toggle('active', key === activeKey);
-        btn.disabled = lock();
-      });
-    }
-
     function render() {
       if (isAborted()) return;
       shell.classList.toggle('is-portable-kit', Boolean(state.portable));
@@ -1873,7 +1779,6 @@
       renderEffects();
       renderSummary();
       renderControls();
-      renderTestRankButtons();
       $('rank-name').textContent = RANKS[state.rank] || RANKS[0];
     }
 
@@ -1938,7 +1843,7 @@
 
     function setQuantity(value) {
       if (state.pending || state.crafting) return;
-      const cap = state.portable ? 2 : 100;
+      const cap = state.portable ? 2 : (state.process && state.process !== 'prepare' ? 3 : 5);
       state.quantity = Math.max(1, Math.min(cap, Math.floor(Number(value) || 1)));
       if (state.preview) void prepare();
       else render();
@@ -1998,11 +1903,6 @@
       if (state.preview || (state.selected.length >= 2 && state.process)) void prepare();
       else render();
     });
-    shell.querySelectorAll('[data-test-rank]').forEach(button =>
-      button.addEventListener('click', () => {
-        if (button.disabled) return;
-        void switchTestRank(button.dataset.testRank);
-      }));
     $('tab-craft')?.addEventListener('click', () => {
       if (state.subTab === 'craft') return;
       state.subTab = 'craft';

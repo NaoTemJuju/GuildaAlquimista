@@ -634,7 +634,7 @@ test('unknown tier-locked effects fail silently without leaking RANK_EFFECT_LOCK
   assert.match(crafted.message, /Novo efeito descoberto: Trigo \(Restaurar Vida\)/);
 });
 
-test('portable kit reduces power by 20%, increases time by 50%, caps ops at 2 and blocks refines/crystallized', () => {
+test('portable kit reduces power by 50%, multiplies craft time by 6x, disables minigame, caps ops at 2 and blocks refines/crystallized', () => {
   const catalog = buildTestCatalog();
   const inv = new Map([['ing:wheat', 10], ['ing:blisterwort', 10]]);
 
@@ -659,8 +659,9 @@ test('portable kit reduces power by 20%, increases time by 50%, caps ops at 2 an
   });
 
   assert.equal(portable.portable, true);
-  assert.ok(portable.effects[0].magnitude < normal.effects[0].magnitude);
-  assert.equal(portable.craftSeconds, Math.round(normal.craftSeconds * 1.5 * 100) / 100);
+  assert.equal(portable.minigameRequired, false);
+  assert.ok(portable.effects[0].magnitude <= Math.ceil(normal.effects[0].magnitude * 0.5));
+  assert.equal(portable.craftSeconds, Math.round(normal.craftSeconds * 6 * 100) / 100);
 
   assert.throws(() => calculateRecipe({
     request: { ingredients: ['ing:wheat', 'ing:blisterwort'], operations: 3, portable: true },
@@ -821,9 +822,11 @@ test('psychedelic moon recipe is crystallized-only and hidden unless the Seal is
     ['GuildAlchemy.esp|00080E', 2]
   ]);
   const auxCommits = [];
+  let clock = 10000;
 
   const service = createAlchemyService({
     config: localConfig,
+    now: () => clock,
     professionPort: {
       async getCareer() { return { professionId: 'alchemist', rank: 'specialist', revision: 1 }; },
       async authorizeActivity(_ctx, i) { return { allowed: true, operationId: i.operationId }; },
@@ -878,9 +881,116 @@ test('psychedelic moon recipe is crystallized-only and hidden unless the Seal is
   assert.equal(moonRecipes[0].inputs.some(i => i.key === 'GuildAlchemy.esp|00080E'), true);
   assert.equal(moonRecipes[0].inputs.some(i => i.key === 'Alchemy Requires Bottles Redux.esp|000800'), false);
 
-  const crafted = await service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'psychedelic_moon_crystallized', operations: 1 });
-  assert.equal(crafted.ok, true);
+  const started = await service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'psychedelic_moon_crystallized', operations: 1 });
+  assert.equal(started.ok, true);
+  assert.equal(started.minigameStarted, true);
+  assert.equal(started.minigame.formulaMode, 'psychedelic_moon');
+  assert.equal(started.minigame.ingredients.length, 3);
+  assert.equal(auxCommits.length, 0);
+
+  clock += 15000;
+  const completed = await service.completeMinigame({ sessionId: 's1', characterId: 'c1' }, {
+    sessionId: started.sessionId,
+    completed: true,
+    cancelled: false,
+    rank: 'Master',
+    quality: 0.96,
+    elapsedMs: 15000
+  });
+  assert.equal(completed.ok, true);
+  assert.equal(completed.failed, false);
+  assert.equal(completed.mastery, true);
   assert.equal(auxCommits.length, 1);
   assert.equal(auxCommits[0].outputKey, 'GuildAlchemy.esp|000831');
   assert.equal(auxCounts.get('GuildAlchemy.esp|00080E'), 1);
+});
+
+test('blood potion recipe is novice, accepts any 2 raw meats, and is hidden unless the Seal is in inventory', async () => {
+  const localConfig = loadDefaultAlchemyConfig();
+  assert.equal(localConfig.research?.auxiliaryRecipes?.bloodPotion?.id, 'blood_potion');
+
+  const catalog = buildTestCatalog();
+  const inv = new Map([['ing:wheat', 5]]);
+  const auxCounts = new Map([
+    ['Skyrim.esm|065C99', 1], // Carne Bovina Crua
+    ['Skyrim.esm|077E1D', 2], // Flor Vermelha da Montanha
+    ['Skyrim.esm|034CDF', 2], // Porção de Sal
+    ['Alchemy Requires Bottles Redux.esp|000800', 3] // Garrafa Vazia
+  ]);
+  const auxCommits = [];
+
+  const service = createAlchemyService({
+    config: localConfig,
+    now: () => 20000,
+    professionPort: {
+      async getCareer() { return { professionId: 'alchemist', rank: 'novice', revision: 1 }; },
+      async authorizeActivity(_ctx, i) { return { allowed: true, operationId: i.operationId }; },
+      async settleActivity() {}
+    },
+    inventoryPort: {
+      async getAlchemyInventory() {
+        return {
+          bottles: auxCounts.get('Alchemy Requires Bottles Redux.esp|000800') || 0,
+          crystallizedBottles: 0,
+          dregsCount: 0,
+          auxCountsByKey: auxCounts,
+          alchemySkill: 15,
+          inventoryByDefId: inv,
+          catalogByDefId: catalog
+        };
+      },
+      async commitAlchemy() { return { resultRef: 'ok' }; },
+      async commitAuxiliary(_ctx, op) {
+        auxCommits.push(op);
+        for (const [k, cnt] of Object.entries(op.costs)) {
+          auxCounts.set(k, (auxCounts.get(k) || 0) - cnt);
+        }
+        auxCounts.set(op.outputKey, (auxCounts.get(op.outputKey) || 0) + op.outputCount);
+        return { resultRef: 'aux-ok' };
+      }
+    }
+  });
+
+  // Sem o selo no inventário: oculta e preparo rejeitado
+  const viewWithoutSeal = await service.getSnapshot({ sessionId: 's1', characterId: 'c1' }, { stationKey: 'whiterun-bench' });
+  assert.equal(viewWithoutSeal.auxiliaryRecipes.some(r => r.id === 'blood_potion'), false);
+
+  await assert.rejects(
+    () => service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'blood_potion', operations: 1 }),
+    err => err.code === 'MISSING_REQUIRED_ITEM'
+  );
+
+  // Com o selo no inventário e apenas 1 carne: aparece como indisponível e rejeita
+  auxCounts.set('GuildAlchemy.esp|00089A', 1);
+  const viewMissingMeat = await service.getSnapshot({ sessionId: 's1', characterId: 'c1' }, { stationKey: 'whiterun-bench' });
+  const bloodMissing = viewMissingMeat.auxiliaryRecipes.find(r => r.id === 'blood_potion');
+  assert.ok(bloodMissing);
+  assert.equal(bloodMissing.canCraft, false);
+  assert.equal(bloodMissing.inputs.find(i => i.key === 'any:raw_meat')?.available, 1);
+
+  await assert.rejects(
+    () => service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'blood_potion', operations: 1 }),
+    err => err.code === 'INSUFFICIENT_MATERIALS'
+  );
+
+  // Com segunda carne crua de outro tipo (Carne de Veado): soma 2/2 e produz Dawnguard.esm|018EF3
+  auxCounts.set('Skyrim.esm|0669A2', 1);
+  const viewReady = await service.getSnapshot({ sessionId: 's1', characterId: 'c1' }, { stationKey: 'whiterun-bench' });
+  const bloodReady = viewReady.auxiliaryRecipes.find(r => r.id === 'blood_potion');
+  assert.ok(bloodReady);
+  assert.equal(bloodReady.canCraft, true);
+  assert.equal(bloodReady.inputs.find(i => i.key === 'any:raw_meat')?.available, 2);
+
+  const crafted = await service.craftAuxiliary({ sessionId: 's1', characterId: 'c1' }, { recipeId: 'blood_potion', operations: 1 });
+  assert.equal(crafted.ok, true);
+  assert.equal(auxCommits.length, 1);
+  assert.equal(auxCommits[0].outputKey, 'Dawnguard.esm|018EF3');
+  assert.equal(auxCommits[0].outputCount, 1);
+  assert.equal(auxCommits[0].costs['Skyrim.esm|065C99'], 1);
+  assert.equal(auxCommits[0].costs['Skyrim.esm|0669A2'], 1);
+  assert.equal(auxCommits[0].costs['Skyrim.esm|077E1D'], 1);
+  assert.equal(auxCommits[0].costs['Skyrim.esm|034CDF'], 1);
+  assert.equal(auxCommits[0].costs['Alchemy Requires Bottles Redux.esp|000800'], 1);
+  assert.equal(auxCounts.get('Dawnguard.esm|018EF3'), 1);
+  assert.equal(auxCounts.get('GuildAlchemy.esp|00089A'), 1);
 });

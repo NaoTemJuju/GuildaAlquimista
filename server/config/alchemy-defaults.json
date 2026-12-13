@@ -1,6 +1,13 @@
 {
   "schemaVersion": 1,
-  "maxOperations": 100,
+  "maxOperations": 5,
+  "maxRefinedOperations": 3,
+  "minigame": {
+    "enabled": true,
+    "masteryToxicityReduction": 0.1,
+    "minDurationMs": 1500,
+    "ttlMs": 300000
+  },
   "vigorCostPerOperation": 1,
   "xpByRank": {
     "novice": 10,
@@ -68,8 +75,8 @@
   },
   "portable": {
     "maxOperations": 2,
-    "powerMultiplier": 0.8,
-    "timeMultiplier": 1.5
+    "powerMultiplier": 0.5,
+    "timeMultiplier": 6.0
   },
   "crystallized": {
     "durationMultiplier": 1.2
@@ -87,6 +94,8 @@
     "psychedelicMoon": "GuildAlchemy.esp|00081E",
     "psychedelicMoonCrystallized": "GuildAlchemy.esp|000831",
     "psychedelicMoonRequirement": "GuildAlchemy.esp|000832",
+    "bloodPotion": "Dawnguard.esm|018EF3",
+    "bloodPotionRequirement": "GuildAlchemy.esp|00089A",
     "forbiddenPerks": [
       "Skyrim.esm|05821D"
     ],
@@ -556,6 +565,53 @@
           {
             "key": "GuildAlchemy.esp|00080E",
             "name": "Frasco Cristalizado",
+            "count": 1
+          }
+        ]
+      },
+      "bloodPotion": {
+        "id": "blood_potion",
+        "name": "Poção de Sangue",
+        "description": "Extrai e estabiliza sangue vital a partir de carnes cruas com Flor Vermelha da Montanha e sal (toxicidade 0). Requer Fórmula Selada: Poção de Sangue no inventário.",
+        "output": "Dawnguard.esm|018EF3",
+        "outputName": "Poção de Sangue",
+        "outputCount": 1,
+        "minRank": "novice",
+        "requiredItem": {
+          "key": "GuildAlchemy.esp|00089A",
+          "name": "Fórmula Selada: Poção de Sangue"
+        },
+        "seconds": 6,
+        "inputs": [
+          {
+            "key": "any:raw_meat",
+            "name": "Carne Crua (qualquer)",
+            "count": 2,
+            "anyOf": [
+              { "key": "Skyrim.esm|065C99", "name": "Carne Bovina Crua" },
+              { "key": "Skyrim.esm|0669A2", "name": "Carne de Veado" },
+              { "key": "Skyrim.esm|065C9A", "name": "Perna de Cabra" },
+              { "key": "Skyrim.esm|065C9B", "name": "Carne de Horker" },
+              { "key": "Skyrim.esm|065C9C", "name": "Carne de Cavalo" },
+              { "key": "Skyrim.esm|065C9D", "name": "Peito de Faisão" },
+              { "key": "Skyrim.esm|065C9E", "name": "Perna de Coelho Crua" },
+              { "key": "Skyrim.esm|0669A4", "name": "Focinho de Mamute" },
+              { "key": "Dragonborn.esm|03BD14", "name": "Carne de Javali" }
+            ]
+          },
+          {
+            "key": "Skyrim.esm|077E1D",
+            "name": "Flor Vermelha da Montanha",
+            "count": 1
+          },
+          {
+            "key": "Skyrim.esm|034CDF",
+            "name": "Porção de Sal",
+            "count": 1
+          },
+          {
+            "key": "Alchemy Requires Bottles Redux.esp|000800",
+            "name": "Garrafa Vazia",
             "count": 1
           }
         ]
