@@ -63,7 +63,7 @@ ENABLE_WEAPON_POISON=true
 
 ### 3.4. Cliente (`skymp5-client.js`) e Manifesto de Segurança
 1. Mescle `integrations/aetherius-server/client/src/services/services/aetheriusUiService.ts` e `client/src/sync/inventory.ts` (preservando `cliente.patch` das Bancadas V3) e recompile `skymp5-client.js` via `webpack`.
-2. Registre os hashes SHA-256 de `GuildAlchemy.dll` (`d8e72edcb22d2beeeda2cbab2fc886017a20b15ec8cdd785e5762523a6124726`) e `Hearthbrew.dll` (`4c680123b15f2438c1462c6be041df572f2f7c854e0855ea1d0052997f6485d7`) de `SECURITY_MANIFEST_HASHES.json` no `config/security-manifest.json`.
+2. Registre os hashes SHA-256 de `GuildAlchemy.dll` (`10869a34cfc779875d4107fda6bc6e29b0e2dbb505bfade411531b9016a3f8c4`) e `Hearthbrew.dll` (`4c680123b15f2438c1462c6be041df572f2f7c854e0855ea1d0052997f6485d7`) de `SECURITY_MANIFEST_HASHES.json` no `config/security-manifest.json`.
 
 ---
 

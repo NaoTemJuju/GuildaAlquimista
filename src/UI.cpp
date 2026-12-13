@@ -58,6 +58,46 @@ void AppendToxicityToItemCard(RE::ItemCard* itemCard, const RE::TESForm* form, c
     itemCard->obj.SetMember("effects", nextVal);
 }
 
+void AppendWeaponPoisonToItemCard(RE::ItemCard* itemCard, const RE::InventoryEntryData* item)
+{
+    if (!itemCard || !itemCard->view || !itemCard->obj.IsObject() || !item || !item->object) return;
+    if (!item->object->IsWeapon() || !item->extraLists) return;
+
+    RE::ExtraPoison* foundPoison = nullptr;
+    for (auto* xList : *item->extraLists) {
+        if (!xList) continue;
+        if (auto* xp = xList->GetByType<RE::ExtraPoison>(); xp && xp->poison && xp->count > 0) {
+            foundPoison = xp;
+            break;
+        }
+    }
+    if (!foundPoison || !foundPoison->poison || foundPoison->count == 0) return;
+
+    const char* rawName = foundPoison->poison->GetName();
+    std::string poisonName = (rawName && rawName[0]) ? rawName : "Veneno";
+    const auto charges = foundPoison->count;
+    std::string line = "Veneno: " + poisonName + " (" + std::to_string(charges) + (charges == 1 ? " golpe)" : " golpes)");
+
+    RE::GFxValue effectsVal;
+    std::string current;
+    if (itemCard->obj.GetMember("effects", &effectsVal) && effectsVal.IsString() && effectsVal.GetString()) {
+        current = effectsVal.GetString();
+    }
+    if (current.find("Veneno:") != std::string::npos) {
+        return;
+    }
+
+    std::string updated = std::move(current);
+    if (!updated.empty() && updated.back() != '\n') {
+        updated.push_back('\n');
+    }
+    updated += line;
+
+    RE::GFxValue nextVal;
+    itemCard->view->CreateString(&nextVal, updated.c_str());
+    itemCard->obj.SetMember("effects", nextVal);
+}
+
 void HookSetItem(RE::ItemCard* a_this, const RE::InventoryEntryData* a_item, bool a_ignoreStolen)
 {
     struct DepthGuard {
@@ -72,6 +112,7 @@ void HookSetItem(RE::ItemCard* a_this, const RE::InventoryEntryData* a_item, boo
     const auto* form = a_item->object;
     const char* displayName = const_cast<RE::InventoryEntryData*>(a_item)->GetDisplayName();
     AppendToxicityToItemCard(a_this, form, displayName);
+    AppendWeaponPoisonToItemCard(a_this, a_item);
 }
 
 void HookSetForm(RE::ItemCard* a_this, const RE::TESForm* a_form)

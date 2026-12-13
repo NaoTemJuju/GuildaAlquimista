@@ -1,4 +1,5 @@
 import { ContainerChangedEvent, EquipEvent, FormType, Game, ObjectReference } from "skyrimPlatform";
+import { getInventory } from "../../sync/inventory";
 import { NativeMapControl } from "./nativeMapControl";
 import { EmoteControl } from "./emoteControl";
 import { ContainerControl } from "./containerControl";
@@ -337,7 +338,16 @@ export class AetheriusUiService extends ClientListener {
     }
     if (content.customPacketType === "aetheriusApplyCraftedPotion") {
       if (Array.isArray(content.effects) && content.effects.length > 0 && this.craftedPotionQueue.length < 16) {
-        this.craftedPotionQueue.push(message.contentJsonDump);
+        this.craftedPotionQueue.push({
+          payload: message.contentJsonDump,
+          poison: Boolean(content.poison),
+          weaponBaseId: typeof content.weaponBaseId === "number" && content.weaponBaseId > 0 ? content.weaponBaseId : undefined,
+          readyAt: 0,
+          retries: 0,
+        });
+        if (content.poison) {
+          this.serverAppliedPoisonUntil = Date.now() + 3000;
+        }
       }
       return;
     }
@@ -1216,6 +1226,10 @@ export class AetheriusUiService extends ClientListener {
 
   resetSession() {
     this.gatherPose = null;
+    this.nativePoisonBaselineReady = false;
+    this.lastNativeWeaponPoisons.clear();
+    this.lastNativePotionCounts.clear();
+    this.serverAppliedPoisonUntil = 0;
     this.stopAlchemyPose();
     this.alchemyExiting = false;
     this.alchemyExitStopAt = 0;
@@ -1327,13 +1341,116 @@ export class AetheriusUiService extends ClientListener {
 
   private potionQueue: string[] = [];
   private equipQueue: { text: string; slot: number }[] = [];
-  private craftedPotionQueue: string[] = [];
+  private craftedPotionQueue: Array<{
+    payload: string;
+    poison: boolean;
+    weaponBaseId?: number;
+    readyAt: number;
+    retries: number;
+  }> = [];
+  private serverAppliedPoisonUntil = 0;
+  private nativePoisonPollAt = 0;
+  private nativePoisonBaselineReady = false;
+  private lastNativeWeaponPoisons = new Map<string, { poisonId: number; poisonCount: number }>();
+  private lastNativePotionCounts = new Map<string, number>();
   private dispelSpellsPending = false;
   private pendingAlchemyGrants: {
     ensure: Array<{ plugin: string; localFormId: number }>;
     remove: Array<{ plugin: string; localFormId: number }>;
     alchemySkill?: number;
   } | null = null;
+
+  private pollNativeWeaponPoison(): void {
+    if (!this.sessionId) return;
+    const now = Date.now();
+    if (now < this.nativePoisonPollAt) return;
+    this.nativePoisonPollAt = now + 250;
+
+    try {
+      if (!this.controller.lookupListener(NetworkingService).isConnected()) return;
+      const player = Game.getPlayer();
+      if (!player) return;
+
+      const inv = getInventory(player);
+      const curPotionCounts = new Map<string, number>();
+      const curWeaponPoisons = new Map<string, { baseId: number; hand: "left" | "right"; poisonId: number; poisonCount: number }>();
+
+      for (const e of inv.entries) {
+        if (!e || e.count <= 0) continue;
+        const form = Game.getFormEx(e.baseId);
+        if (!form) continue;
+        const fType = form.getType();
+        if (fType === FormType.Potion) {
+          const itemName = (e.name && e.name.length > 0) ? e.name : (form.getName() || "");
+          const pk = `${e.baseId}|${itemName}`;
+          curPotionCounts.set(pk, (curPotionCounts.get(pk) || 0) + e.count);
+        } else if (fType === FormType.Weapon && e.poisonId && e.poisonCount && e.poisonCount > 0) {
+          const hand: "left" | "right" = (e.wornLeft && !e.worn) ? "left" : "right";
+          const wk = `${e.baseId}:${hand}`;
+          curWeaponPoisons.set(wk, {
+            baseId: e.baseId,
+            hand,
+            poisonId: e.poisonId,
+            poisonCount: e.poisonCount,
+          });
+        }
+      }
+
+      if (!this.nativePoisonBaselineReady) {
+        this.nativePoisonBaselineReady = true;
+        this.lastNativePotionCounts = curPotionCounts;
+        this.lastNativeWeaponPoisons.clear();
+        curWeaponPoisons.forEach((v, k) => {
+          this.lastNativeWeaponPoisons.set(k, { poisonId: v.poisonId, poisonCount: v.poisonCount });
+        });
+        return;
+      }
+
+      curWeaponPoisons.forEach((cur, wk) => {
+        const prev = this.lastNativeWeaponPoisons.get(wk);
+        const changed = !prev || prev.poisonId !== cur.poisonId || cur.poisonCount > prev.poisonCount;
+        if (!changed) return;
+        // Ignora venenos dinâmicos (0xFF...) ou recém-aplicados pelo servidor via aetheriusApplyCraftedPotion
+        if (((cur.poisonId >>> 24) & 0xff) === 0xff || now < this.serverAppliedPoisonUntil) return;
+
+        let consumedName = "";
+        this.lastNativePotionCounts.forEach((prevCnt, pk) => {
+          if (consumedName) return;
+          const sep = pk.indexOf("|");
+          if (sep <= 0) return;
+          const pid = Number(pk.slice(0, sep));
+          if (pid !== cur.poisonId) return;
+          const nowCnt = curPotionCounts.get(pk) || 0;
+          if (nowCnt < prevCnt) {
+            consumedName = pk.slice(sep + 1);
+          }
+        });
+        if (!consumedName) {
+          const pForm = Game.getFormEx(cur.poisonId);
+          consumedName = pForm ? (pForm.getName() || "") : "";
+        }
+
+        const message: CustomPacketMessage = {
+          t: MsgType.CustomPacket,
+          contentJsonDump: JSON.stringify({
+            type: "alchemy:nativePoisonApplied",
+            weaponBaseId: cur.baseId,
+            poisonBaseId: cur.poisonId,
+            poisonName: consumedName,
+            hand: cur.hand,
+            count: cur.poisonCount,
+          }),
+        };
+        this.controller.emitter.emit("sendMessage", { message, reliability: "reliable" });
+      });
+
+      this.lastNativePotionCounts = curPotionCounts;
+      this.lastNativeWeaponPoisons.clear();
+      curWeaponPoisons.forEach((v, k) => {
+        this.lastNativeWeaponPoisons.set(k, { poisonId: v.poisonId, poisonCount: v.poisonCount });
+      });
+    } catch { /* ignora erro transitório */ }
+  }
 
   private nextIndependentBridgePacket(): number {
     const blocked = new Set<string>();
@@ -1391,12 +1508,42 @@ export class AetheriusUiService extends ClientListener {
       try {
         const player = Game.getPlayer();
         if (player) {
-          for (const jsonPayload of this.craftedPotionQueue.splice(0)) {
-            player.sendModEvent("AetheriusAlchemy.ApplyCrafted", jsonPayload, 0);
+          const now = Date.now();
+          const pending = this.craftedPotionQueue.splice(0);
+          const deferred: typeof pending = [];
+          for (const entry of pending) {
+            if (entry.readyAt > now) {
+              deferred.push(entry);
+              continue;
+            }
+            if (entry.poison) {
+              this.serverAppliedPoisonUntil = Math.max(this.serverAppliedPoisonUntil, now + 3000);
+              const hasRight = Boolean(player.getEquippedWeapon(false));
+              const hasLeft = Boolean(player.getEquippedWeapon(true));
+              if (!hasRight && !hasLeft && entry.weaponBaseId && entry.retries < 6) {
+                if (entry.retries === 0 || entry.retries === 2) {
+                  const weapForm = this.sp.Game.getFormEx(entry.weaponBaseId);
+                  if (weapForm && player.getItemCount(weapForm) > 0) {
+                    player.equipItem(weapForm, false, true);
+                  }
+                }
+                deferred.push({
+                  ...entry,
+                  readyAt: now + 180,
+                  retries: entry.retries + 1,
+                });
+                continue;
+              }
+            }
+            player.sendModEvent("AetheriusAlchemy.ApplyCrafted", entry.payload, 0);
+          }
+          if (deferred.length) {
+            this.craftedPotionQueue.unshift(...deferred);
           }
         }
       } catch { /* tenta no próximo update */ }
     }
+    this.pollNativeWeaponPoison();
     if (this.alchemyToxicityQueue.length) {
       try {
         const player = Game.getPlayer();

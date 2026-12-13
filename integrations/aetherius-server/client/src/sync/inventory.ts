@@ -372,6 +372,47 @@ const resetBase = (refr: ObjectReference): void => {
   }
 };
 
+// Aetherius: preserva ExtraPoison local (aplicado via SkyUI ou GuildAlchemy.dll) quando
+// o servidor envia SetInventory sem poisonId/poisonCount transientes, evitando que
+// applyInventory remova/desequipe a arma envenenada e apague o veneno.
+const preserveLocalPoisonInventory = (
+  desired: Inventory,
+  current: Inventory
+): Inventory => {
+  const entries = desired.entries.map((e) => ({ ...e }));
+  for (const cur of current.entries) {
+    if (!cur.poisonId || !cur.poisonCount || cur.poisonCount <= 0) continue;
+    const matchIdx = entries.findIndex(
+      (des) =>
+        des.baseId === cur.baseId &&
+        des.count > 0 &&
+        !des.poisonId &&
+        !des.poisonCount &&
+        healthKey(des.health) === healthKey(cur.health) &&
+        des.enchantmentId === cur.enchantmentId &&
+        des.maxCharge === cur.maxCharge &&
+        !!des.removeEnchantmentOnUnequip === !!cur.removeEnchantmentOnUnequip &&
+        des.soul === cur.soul &&
+        namesEqual(des, cur)
+    );
+    if (matchIdx < 0) continue;
+    const target = entries[matchIdx];
+    if (target.count === 1) {
+      target.poisonId = cur.poisonId;
+      target.poisonCount = cur.poisonCount;
+    } else {
+      target.count -= 1;
+      entries.push({
+        ...target,
+        count: 1,
+        poisonId: cur.poisonId,
+        poisonCount: cur.poisonCount,
+      });
+    }
+  }
+  return { entries };
+};
+
 export const applyInventory = (
   refr: ObjectReference,
   newInventory: Inventory,
@@ -380,8 +421,10 @@ export const applyInventory = (
 ): boolean => {
   resetBase(refr);
   const current = getInventory(refr);
-  const desired = refr.getFormID() === 0x14
+  const withBound = refr.getFormID() === 0x14
     ? preserveBoundInventory(newInventory, current, boundWeaponLeases.active()) : newInventory;
+  const desired = refr.getFormID() === 0x14
+    ? preserveLocalPoisonInventory(withBound, current) : withBound;
   const diff = getDiff(desired, current, ignoreWorn).entries;
 
   let res = true;

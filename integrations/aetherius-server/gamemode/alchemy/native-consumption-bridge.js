@@ -435,6 +435,37 @@ function install(mp, { log = console } = {}) {
         return true;
       }
 
+      // Consome 1 unidade do frasco de veneno no inventário autoritativo do servidor
+      // para impedir que o próximo SetInventory devolva o veneno ao inventário do jogador.
+      let consumedOnServer = false;
+      try {
+        const inv = mp.get(actorId, 'inventory');
+        const entries = Array.isArray(inv?.entries) ? inv.entries.map(e => ({ ...e })) : [];
+        let idx = -1;
+        if (rawName) {
+          idx = entries.findIndex(e => e && Number(e.baseId) === poisonBaseId && Number(e.count || 0) > 0 && String(e.name || '').trim() === rawName);
+        }
+        if (idx < 0 && craftedMatch?.name) {
+          idx = entries.findIndex(e => e && Number(e.baseId) === poisonBaseId && Number(e.count || 0) > 0 && String(e.name || '').trim() === craftedMatch.name);
+        }
+        if (idx < 0) {
+          idx = entries.findIndex(e => e && Number(e.baseId) === poisonBaseId && Number(e.count || 0) > 0);
+        }
+        if (idx >= 0) {
+          entries[idx].count = Number(entries[idx].count || 1) - 1;
+          const nextEntries = entries.filter(e => e && Number(e.count || 0) > 0);
+          mp.set(actorId, 'inventory', { entries: nextEntries });
+          consumedOnServer = true;
+        }
+      } catch (invErr) {
+        log.warn?.('[alchemy-native] Falha ao consumir veneno no inventario do servidor:', invErr?.message || invErr);
+      }
+
+      if (!consumedOnServer) {
+        log.warn?.(`[alchemy-native] Veneno 0x${poisonBaseId.toString(16)} não encontrado no inventário do servidor para actor=0x${actorId.toString(16)}; ignorando aplicação.`);
+        return true;
+      }
+
       let doseBonus = 0;
       try { doseBonus = Math.max(0, Number(mp.get(actorId, 'aetheriusPoisonDoseBonus')) || 0); } catch { doseBonus = 0; }
       const totalCharges = Math.max(Number(uiEvent.count) || 1, 1 + doseBonus);
@@ -463,8 +494,10 @@ function install(mp, { log = console } = {}) {
         } catch { /* ignore */ }
       }
 
+      notifyPlayer(mp, actorId, `Veneno aplicado: ${poisonName} (${totalCharges} ${totalCharges === 1 ? 'golpe' : 'golpes'}).`, { chat: false, native: true });
+
       log.info?.(
-        `[alchemy-native] Veneno aplicado (SkyUI): actor=0x${actorId.toString(16)} arma=0x${weaponBaseId.toString(16)} veneno="${poisonName}" cargas=${totalCharges} efeitos=${effects.length} registrado=${Boolean(registered)}`,
+        `[alchemy-native] Veneno aplicado (SkyUI): actor=0x${actorId.toString(16)} arma=0x${weaponBaseId.toString(16)} veneno="${poisonName}" cargas=${totalCharges} efeitos=${effects.length} registrado=${Boolean(registered)} consumido=true`,
       );
       return true;
     });
